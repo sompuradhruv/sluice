@@ -1,0 +1,152 @@
+# Sluice
+
+**Mines raw multimedia-pipeline logs into structured incident records, with a
+1.29 M-parameter transformer that runs in a browser tab.**
+
+> Live demo: _add your site address here, e.g._ `https://YOUR-GITHUB-USER.github.io/sluice/` &nbsp;·&nbsp; hosting steps: [docs/DEPLOY.md](docs/DEPLOY.md)
+
+```
+<3>[ 5739.303916] exynos-is: sensor imx766 i2c transfer failed on bus 2 rc=-110
+<6>[ 5739.311207] thermal: thermal_zone3: temp 47765
+```
+```json
+{"sub": "camera", "sev": "error", "comp": "exynos-is", "evt": "sensor_i2c_fail", "code": "-110", "dev": "imx766"}
+```
+
+Engineers on camera, video, display and audio teams read logs like the first
+block all day. Sluice turns them into rows that can be counted, filtered and
+handed to an agent, without sending proprietary logs to an external API. Give
+it one incident or a whole log file: a relevance gate sets aside the warnings
+and errors that belong to other components.
+
+## What is in here
+
+| | |
+|---|---|
+| **Model** | Encoder-decoder transformer with a pointer-generator copy head, written from scratch in PyTorch (`sluice/model.py`). 1,289,345 parameters. |
+| **Structured output** | A state machine constrains decoding to the record schema and, for copied fields, to spans of the input (`sluice/constrain.py`). Output is always valid; values cannot be invented. |
+| **Fine-tuning** | LoRA adapters for onboarding a new subsystem, with a sweep over rank, placement, learning rate and label budget, compared against full fine-tuning and measured for forgetting (`sluice/finetune.py`). |
+| **Database** | One SQLite file holds the labelled data, every run's config and metrics, per-sample predictions and training curves. Reported numbers are SQL views over it (`sluice/schema.sql`). |
+| **Whole-log mode** | A linear probe on the frozen encoder scores whether a line is an incident the model knows at all, so a full logcat capture can be mined line by line (`sluice/gate.py`, `sluice/mine.py`). |
+| **Evaluation** | In-distribution, held-out-phrasing and noisy test sets; a classical baseline; ablations for the copy head, the schema constraint and int8 quantization; bootstrap intervals and a paired test (`sluice/evaluate.py`, `sluice/baseline.py`, `sluice/stats.py`). |
+| **Deployment** | The same weights run in three runtimes held to identical output tokens by tests: PyTorch for training, NumPy behind the API (`sluice/runtime_np.py`), and dependency-free JavaScript in the browser (`web/engine.js`). The site is static files on GitHub Pages; the API is a free Render service. |
+| **Integration** | REST API, MCP server, LangChain tool, CLI, and an LLM cascade for low-confidence inputs (`sluice/api.py`, `mcp_server.py`, `langchain_tool.py`, `llm.py`). |
+| **Docs** | [Design](docs/DESIGN.md) · [Literature survey](docs/LITERATURE.md) · [Results](docs/RESULTS.md) · [Deploying](docs/DEPLOY.md) |
+
+## Results
+
+900 test incidents per set. **Held-out, final** is the number to trust for
+unseen phrasing: its 36 message templates, component names and device families
+were written before the final model was trained, and it was scored once. Dev A
+and dev B are earlier held-out sets that were read during error analysis. Noisy
+adds typos, shouting and two to four unrelated lines.
+
+| Exact match | In distribution | Held-out, final | Held-out, dev B | Held-out, dev A | Noisy |
+|---|---:|---:|---:|---:|---:|
+| **Sluice** | 98.9% | 71.7% | 79.3% | 40.2% | 92.0% |
+| Classical baseline | 88.8% | 58.9% | 79.6% | 34.1% | 85.3% |
+| Sluice, constraint off | 97.0% | 68.9% | 75.4% | 38.2% | 90.4% |
+| No copy head | 55.2% | 38.0% | 41.2% | 25.6% | 40.1% |
+| No copy head, constraint off | 31.9% | 26.6% | 23.6% | 16.6% | 22.6% |
+
+On the final held-out set the 95% bootstrap interval for Sluice is
+68.8% to 74.6%, and the paired difference to the baseline is
++12.8 points (95% interval +10.0 to +15.6, p < 0.001). On dev B the two are not distinguishable (−0.2 points (95% interval −3.2 to +3.0, p = 0.94)).
+
+Under the schema constraint every record is schema-valid and no copied value is
+invented, on every set. With the constraint off, 8.7%
+of held-out records contain a value that is not in the input.
+
+Trained without the copy head, the same architecture reaches
+55.2% in distribution and 38.0%
+on the final held-out set, against 98.9% and
+71.7% with it.
+
+Adding a fourth subsystem (audio) with a rank-8 LoRA adapter
+(108,544 parameters, 434 kB) reaches
+92.1% exact match on audio (mean of 3 seeds,
+range 91.0% to 93.3%), with the original subsystems at
+95.0% while the adapter is on
+(98.9% without it; the base weights are never modified).
+
+Whole-log mode: the relevance gate separates incident lines from other
+components' warnings and errors with an area under the ROC curve of
+0.9387 on held-out wording (the decoder's own
+confidence manages 0.7776). On generated
+400-line logs with held-out wording it reports incidents with
+90.3% precision and 91.8% recall, and
+71.6% of labelled incidents come back with every field right.
+
+It took three training iterations to get here, each driven by reading failures
+in the database and each fixing the data rather than the model. The full
+account, the sweep and the ablations are in [docs/RESULTS.md](docs/RESULTS.md)
+and [docs/DESIGN.md](docs/DESIGN.md#7-evaluation-and-what-it-showed).
+
+## Quick start
+
+To use it (no PyTorch needed; the trained model ships in `web/model.json`):
+
+```bash
+pip install -r requirements-serve.txt
+
+python -m sluice.cli extract "E/CCodec( 912): hevc decoder init failed rc=-12 (3840x2160)"
+python -m sluice.cli mine device.log --csv incidents.csv     # a whole log file
+python -m sluice.cli serve                 # site + REST API on http://localhost:7860
+```
+
+To train, evaluate and test:
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt
+
+pytest && node tests/js_parity.mjs         # tests; NumPy and JavaScript runtimes against PyTorch
+./scripts/run_experiments.sh               # rebuild everything from scratch (about 2 hours, 2 CPU cores)
+```
+
+To put it online for free (GitHub Pages + Render): [docs/DEPLOY.md](docs/DEPLOY.md).
+
+```python
+from sluice.service import get_extractor
+get_extractor().extract(["<log text>"], adapter=None)   # or adapter="audio"
+```
+
+MCP (desktop assistants, IDE agents): `{"mcpServers": {"sluice": {"command": "python", "args": ["-m", "sluice.mcp_server"]}}}`
+
+## Layout
+
+```
+sluice/       schema, tokenizer, data generator, model, constrained decoder, training, fine-tuning,
+              evaluation, baseline, statistics, relevance gate, log mining, export, NumPy runtime,
+              service, REST API, MCP server, LangChain tool, cascade, CLI
+web/          the site: index.html, app.js, charts.js, engine.js (JS runtime), config.js, fonts,
+              model.json, adapter, data
+tests/        pytest suite and the JavaScript parity check
+scripts/      build_data.py, run_experiments.sh, make_results.py, configure_site.py, smoke_api.py
+render.yaml   the API as a free Render web service;  .github/workflows/  CI and GitHub Pages
+artifacts/    trained weights, tokenizer, adapters, sluice.db
+docs/         design, literature survey, results, deployment
+```
+
+## Limitations
+
+* The training data is synthetic, generated by `sluice/datagen.py`. Component
+  names come from open-source Android and mainline Linux; device identifiers
+  are random. Real logs will need real labels and a fine-tuning pass.
+* The model has no pretrained language knowledge. It generalises to new
+  sentences built from familiar vocabulary and fails on paraphrases that share
+  little of it (40.2% on the free-paraphrase set;
+  [per-template results](docs/RESULTS.md#held-out-templates)). Those are what
+  the confidence threshold and the LLM cascade are for.
+* The large-LLM side of the cascade is implemented and unit-tested against a
+  stub, not benchmarked.
+* The relevance gate was fitted on synthetic lines from about thirty kinds of
+  unrelated error. On held-out wording it keeps
+  85.3% of incidents and rejects
+  81.3% of unrelated lines. Whole-log
+  output is a shortlist, not a verdict.
+* The base model and the no-copy ablation were each trained once. Three seeds
+  were run for the main fine-tuning settings only; the intervals in the tables
+  cover sampling of test incidents, not retraining.
+
+MIT licensed.

@@ -1,0 +1,293 @@
+[
+ {
+  "id": 13201,
+  "split": "test_final",
+  "text": "02-18 13:03:52.579  4356 31346 E MediaCodec: timeout (1192 ms) dequeuing an output buffer from the mpeg4 decoder",
+  "label": {
+   "sub": "codec",
+   "sev": "error",
+   "comp": "MediaCodec",
+   "evt": "output_buffer_timeout",
+   "codec": "mpeg4",
+   "ms": "1192"
+  },
+  "subsystem": "codec",
+  "format": "threadtime"
+ },
+ {
+  "id": 13202,
+  "split": "test_final",
+  "text": "<7>[23562.732948] healthd: battery l=54 v=32562\n<3>[73972.062496] ImagingService: HAL result for request 54938 overdue by 19ms, result -19",
+  "label": {
+   "sub": "camera",
+   "sev": "error",
+   "comp": "ImagingService",
+   "evt": "request_timeout",
+   "code": "-19",
+   "ms": "19"
+  },
+  "subsystem": "camera",
+  "format": "kernel"
+ },
+ {
+  "id": 13205,
+  "split": "test_final",
+  "text": "F/CameraDeviceClient(10740): sc233as: 1186 MIPI packets failed ECC, status -19\nI/ActivityManager(28950): Displayed com.android.camera/.Main: +9217ms\nD/PowerManagerService( 3692): acquire wakelock AudioMix\nD/Choreographer(12232): frame time 78942 ns\nI/WindowManager(11442): Relayout Window{6e53 u0 StatusBar}",
+  "label": {
+   "sub": "camera",
+   "sev": "fatal",
+   "comp": "CameraDeviceClient",
+   "evt": "csi_crc_error",
+   "code": "-19",
+   "dev": "sc233as",
+   "n": "1186"
+  },
+  "subsystem": "camera",
+  "format": "brief"
+ },
+ {
+  "id": 13206,
+  "split": "test_final",
+  "text": "04-11 06:30:39.921 20297 27839 D BufferQueueProducer: dequeueBuffer slot 5 3840x2160\n12-28 08:33:23.930  5773 11955 W CamHal: lost 2 frames from ar7280 at 1344x2992@480fps\n04-17 15:22:46.029  1215 26190 I chatty: uid=52519 identical 3 lines",
+  "label": {
+   "sub": "camera",
+   "sev": "warn",
+   "comp": "CamHal",
+   "evt": "frame_drop",
+   "dev": "ar7280",
+   "res": "1344x2992",
+   "fps": "480",
+   "n": "2"
+  },
+  "subsystem": "camera",
+  "format": "threadtime"
+ },
+ {
+  "id": 13207,
+  "split": "test_final",
+  "text": "[major][exynos-drm] After resume from suspend, HWC could not validate 1943 layers; err -84. Needs triage.",
+  "label": {
+   "sub": "display",
+   "sev": "error",
+   "comp": "exynos-drm",
+   "evt": "hwc_validate_fail",
+   "code": "-84",
+   "n": "1943"
+  },
+  "subsystem": "display",
+  "format": "ticket"
+ },
+ {
+  "id": 13209,
+  "split": "test_final",
+  "text": "04-27 14:08:26.124 13156 14787 E DisplayDevice: validateDisplay error on display 7: rc=0x82ea68ef",
+  "label": {
+   "sub": "display",
+   "sev": "error",
+   "comp": "DisplayDevice",
+   "evt": "hwc_validate_fail",
+   "code": "0x82ea68ef"
+  },
+  "subsystem": "display",
+  "format": "threadtime"
+ },
+ {
+  "id": 13210,
+  "split": "test_final",
+  "text": "Issue CAM-87634 (Major) in s5p-mfc: bad NAL unit in h264 bitstream, 9 macroblocks lost, code: -62. Needs triage.",
+  "label": {
+   "sub": "codec",
+   "sev": "error",
+   "comp": "s5p-mfc",
+   "evt": "bitstream_error",
+   "code": "-62",
+   "codec": "h264",
+   "n": "9"
+  },
+  "subsystem": "codec",
+  "format": "ticket"
+ },
+ {
+  "id": 13211,
+  "split": "test_final",
+  "text": "<4>[13733.088144] panel: 18 frames missed their vsync deadline",
+  "label": {
+   "sub": "display",
+   "sev": "warn",
+   "comp": "panel",
+   "evt": "vsync_missed",
+   "n": "18"
+  },
+  "subsystem": "display",
+  "format": "kernel"
+ },
+ {
+  "id": 13216,
+  "split": "test_final",
+  "text": "BSP-69042 | Severity: Major | Component: Camera3-Stream | On the external monitor, 9 preview frames were dropped within 366ms. Needs triage.",
+  "label": {
+   "sub": "camera",
+   "sev": "error",
+   "comp": "Camera3-Stream",
+   "evt": "frame_drop",
+   "ms": "366",
+   "n": "9"
+  },
+  "subsystem": "camera",
+  "format": "ticket"
+ },
+ {
+  "id": 10501,
+  "split": "test_ood",
+  "text": "[High][vpu] With the screen recorder running, syntax violation in AVC input; decoder recovered after dropping 108 pictures.",
+  "label": {
+   "sub": "codec",
+   "sev": "error",
+   "comp": "vpu",
+   "evt": "bitstream_error",
+   "codec": "AVC",
+   "n": "108"
+  },
+  "subsystem": "codec",
+  "format": "ticket"
+ },
+ {
+  "id": 10502,
+  "split": "test_ood",
+  "text": "05-01 09:36:45.903 10515 28088 E MediaCodec: bring-up of VP9 decode session at 6416x944 aborted, driver returned -32\n04-10 08:52:51.044  2956  1817 D SurfaceFlinger: onHotplug display 2\n11-21 14:17:11.364 14584 24775 I WindowManager: Relayout Window{62d6 u0 StatusBar}",
+  "label": {
+   "sub": "codec",
+   "sev": "error",
+   "comp": "MediaCodec",
+   "evt": "decoder_init_fail",
+   "code": "-32",
+   "codec": "VP9",
+   "res": "6416x944"
+  },
+  "subsystem": "codec",
+  "format": "threadtime"
+ },
+ {
+  "id": 10504,
+  "split": "test_ood",
+  "text": "10-04 18:25:57.668 21729 28837 D SurfaceFlinger: onHotplug display 5\n04-16 06:02:02.260  8602  8242 E CamHal: corrupted long packets from gc37g3: crc mismatch count 42",
+  "label": {
+   "sub": "camera",
+   "sev": "error",
+   "comp": "CamHal",
+   "evt": "csi_crc_error",
+   "dev": "gc37g3",
+   "n": "42"
+  },
+  "subsystem": "camera",
+  "format": "threadtime"
+ },
+ {
+  "id": 11401,
+  "split": "test_noisy",
+  "text": "02-05 19:39:28.129  4633   358 E Codec2Client: no decoder fuond for avc 8160x6120 24fps\n06-10 19:37:00.610 22514 23489 I AudioFlinger: mixer 8538 started\n09-22 20:13:11.963 22930  6751 D SurfaceFlinger: setPowerMode display 3",
+  "label": {
+   "sub": "codec",
+   "sev": "error",
+   "comp": "Codec2Client",
+   "evt": "unsupported_profile",
+   "codec": "avc",
+   "res": "8160x6120",
+   "fps": "24"
+  },
+  "subsystem": "codec",
+  "format": "threadtime"
+ },
+ {
+  "id": 11402,
+  "split": "test_noisy",
+  "text": "D/PowerManagerService(30317): release wakelock AudioMix\nD/PowerManagerService( 1342): release wakelock AudioMix\nD/PowerManagerService(20839): acquire wakelock AudioMix\nE/Camera3-Stream(11439): createStream: unuspported size, 7888x3056@120fps, ret=-62, dev=imx954",
+  "label": {
+   "sub": "camera",
+   "sev": "error",
+   "comp": "Camera3-Stream",
+   "evt": "stream_config_fail",
+   "code": "-62",
+   "dev": "imx954",
+   "res": "7888x3056",
+   "fps": "120"
+  },
+  "subsystem": "camera",
+  "format": "brief"
+ },
+ {
+  "id": 11403,
+  "split": "test_noisy",
+  "text": "[High][DisplayDevice] On the external monitor, HWC rejected 40 layers, ret=-517. Needs triage.",
+  "label": {
+   "sub": "display",
+   "sev": "error",
+   "comp": "DisplayDevice",
+   "evt": "hwc_validate_fail",
+   "code": "-517",
+   "n": "40"
+  },
+  "subsystem": "display",
+  "format": "ticket"
+ },
+ {
+  "id": 15351,
+  "split": "audio_test_ood",
+  "text": "10-07 15:51:18.512  8643  3656 I WindowManager: Relayout Window{f68e u0 StatusBar}\n05-07 12:25:37.956 14673 29673 I AudioFlinger: mixer 10907 ready\n05-12 20:40:33.153  5577 18366 W audio_hw_primary: ring buffer for tfa9842 ran empty; padded 29 frames",
+  "label": {
+   "sub": "audio",
+   "sev": "warn",
+   "comp": "audio_hw_primary",
+   "evt": "pcm_xrun",
+   "dev": "tfa9842",
+   "n": "29"
+  },
+  "subsystem": "audio",
+  "format": "threadtime"
+ },
+ {
+  "id": 15352,
+  "split": "audio_test_ood",
+  "text": "W/AudioStreamOut(27388): hw:2,2 starved for 760 ms, glitch audible",
+  "label": {
+   "sub": "audio",
+   "sev": "warn",
+   "comp": "AudioStreamOut",
+   "evt": "pcm_xrun",
+   "dev": "hw:2,2",
+   "ms": "760"
+  },
+  "subsystem": "audio",
+  "format": "brief"
+ },
+ {
+  "id": 15356,
+  "split": "audio_test_ood",
+  "text": "[major][AudioFlinger] Intermittently, hw:4,1 starved for 51 ms, glitch audible. Needs triage.",
+  "label": {
+   "sub": "audio",
+   "sev": "error",
+   "comp": "AudioFlinger",
+   "evt": "pcm_xrun",
+   "dev": "hw:4,1",
+   "ms": "51"
+  },
+  "subsystem": "audio",
+  "format": "ticket"
+ },
+ {
+  "id": 15360,
+  "split": "audio_test_ood",
+  "text": "<3>[83808.425575] asoc 4-0025: wm1663 refused to open at the requested configuration (result 0x88fe71f4)",
+  "label": {
+   "sub": "audio",
+   "sev": "error",
+   "comp": "asoc",
+   "evt": "stream_open_fail",
+   "code": "0x88fe71f4",
+   "dev": "wm1663"
+  },
+  "subsystem": "audio",
+  "format": "kernel"
+ }
+]

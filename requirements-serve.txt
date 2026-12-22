@@ -1,0 +1,5 @@
+# Everything the live API needs.  No PyTorch: serving runs the exported int8 model through NumPy.
+numpy>=1.26
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2.6

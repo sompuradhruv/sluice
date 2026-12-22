@@ -1,0 +1,333 @@
+"""Write docs/RESULTS.md from the database and fill the number tokens in docs/templates/*.md.
+
+Nothing in the documentation is typed by hand: every figure is read from artifacts/sluice.db here.
+
+    python scripts/make_results.py
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from sluice import db  # noqa: E402
+from sluice.export import headline_stats, ood_template_overlap, risk_coverage, seed_summary  # noqa: E402
+
+con = db.connect()
+RUNS = {r["run_id"]: {"config": json.loads(r["config"]), "metrics": json.loads(r["metrics"]), "kind": r["kind"], "notes": r["notes"]}
+        for r in con.execute("SELECT * FROM runs")}
+SETS = [("test_id", "In distribution"), ("test_final", "Held-out, final"), ("test_fresh", "Held-out, dev B"), ("test_ood", "Held-out, dev A"), ("test_noisy", "Noisy")]
+NAMES = {"base": "**Sluice**", "baseline": "Classical baseline", "base-unconstrained": "Sluice, constraint off", "nocopy": "No copy head",
+         "nocopy-unconstrained": "No copy head, constraint off", "base-int8": "Sluice, int8 weights"}
+pct = lambda v, d=1: "n/a" if v is None else f"{100 * v:.{d}f}%"
+STATS, SEEDS = headline_stats(con), seed_summary(con)
+pts = lambda v: f"{'+' if v >= 0 else '−'}{abs(100 * v):.1f}"
+pval = lambda p: "p < 0.001" if p < 0.001 else f"p = {p:.3f}" if p < 0.1 else f"p = {p:.2f}"
+
+
+def dig(obj, path):
+    for p in path:
+        obj = obj[p]
+    return obj
+
+
+def md_table(head, rows):
+    out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" if i == 0 else "---:" for i in range(len(head))) + "|"]
+    return "\n".join(out + ["| " + " | ".join(str(c) for c in r) + " |" for r in rows])
+
+
+def sql_table(sql, head=None, fmt=None):
+    cur = con.execute(sql)
+    cols = head or [c[0] for c in cur.description]
+    rows = [[(fmt[i](v) if fmt and i in fmt else ("" if v is None else v)) for i, v in enumerate(r)] for r in cur.fetchall()]
+    return md_table(cols, rows), sql
+
+
+def headline():
+    rows = []
+    for rid, name in NAMES.items():
+        if rid in RUNS and "test_id" in RUNS[rid]["metrics"] and rid != "base-int8":
+            rows.append([name] + [pct(RUNS[rid]["metrics"].get(s, {}).get("exact")) for s, _ in SETS])
+    return md_table(["Exact match"] + [n for _, n in SETS], rows)
+
+
+def cheatsheet():
+    b, c = RUNS["base"]["metrics"], RUNS["base"]["config"]
+    rows = [["Parameters", f"{c['params']:,}"], ["Layers / width / heads", f"{c['enc_layers']} enc + {c['dec_layers']} dec / {c['d']} / {c['heads']}"],
+            ["Vocabulary", c["vocab"]], ["Training", f"{c['steps']} steps, batch {c['bs']}, {b['train_seconds'] / 60:.0f} min on 2 CPU cores"]]
+    for s, n in SETS:
+        rows.append([f"Exact match, {n.lower()}", f"{pct(b[s]['exact'])} (baseline {pct(RUNS['baseline']['metrics'][s]['exact'])})"])
+    rows.append(["Field F1, held-out final", f"{pct(b['test_final']['micro_f1'])} (baseline {pct(RUNS['baseline']['metrics']['test_final']['micro_f1'])})"])
+    u = RUNS["base-unconstrained"]["metrics"]
+    rows.append(["Constraint off: hallucinated value, held-out final", pct(u["test_final"]["halluc"])])
+    rows.append(["Constraint off: invalid record, held-out final", pct(1 - u["test_final"]["valid"])])
+    q = RUNS.get("base-int8")
+    if q:
+        rows.append(["int8 size / float32 size", f"{q['metrics']['bytes_int8'] / 1e6:.2f} MB / {q['metrics']['bytes_fp32'] / 1e6:.2f} MB"])
+        rows.append(["int8 exact match, in distribution / held-out final", f"{pct(q['metrics']['test_id']['exact'])} / {pct(q['metrics']['test_final']['exact'])}"])
+    rows.append(["PyTorch latency, single request", f"{b['latency_single_ms']['p50']} ms median, {b['latency_single_ms']['p95']} ms p95"])
+    if "test_final" in STATS:
+        rows.append(["95% interval, held-out final", f"{pct(STATS['test_final']['base'][1])} to {pct(STATS['test_final']['base'][2])}"])
+        c = STATS["test_final"]["vs_baseline"]
+        rows.append(["Sluice minus baseline, held-out final", f"{pts(c['diff'])} points ({pts(c['diff_lo'])} to {pts(c['diff_hi'])}), McNemar {pval(c['p'])}"])
+    n = RUNS.get("nocopy")
+    if n and "test_final" in n["metrics"]:
+        rows.append(["No copy head: in distribution / held-out final", f"{pct(n['metrics']['test_id']['exact'])} / {pct(n['metrics']['test_final']['exact'])}"])
+    g = RUNS.get("gate", {}).get("metrics", {}).get("base")
+    if g:
+        rows.append(["Relevance gate AUROC, seen / held-out wording", f"{g['in_distribution']['probe_auroc']:.3f} / {g['held_out']['probe_auroc']:.3f} (decoder confidence: {g['held_out']['confidence_auroc']:.3f})"])
+        rows.append(["Gate at threshold, held-out: incidents kept / unrelated rejected", f"{pct(g['held_out']['incidents_kept'])} / {pct(g['held_out']['unrelated_rejected'])}"])
+    mn = RUNS.get("mine", {}).get("metrics")
+    if mn:
+        rows.append(["Whole-log mode: precision / recall / found and exactly right", f"{pct(mn['precision'])} / {pct(mn['recall'])} / {pct(mn['end_to_end'])}"])
+    l = RUNS.get("lora-ff-r8")
+    if l:
+        rows.append(["Audio adapter (rank 8, attention + FFN)", f"{l['config']['trainable_params']:,} parameters, {l['config']['update_bytes_fp32'] / 1e3:.0f} kB"])
+        rows.append(["Audio exact match with adapter / held-out", f"{pct(l['metrics']['audio_test_id']['exact'])} / {pct(l['metrics']['audio_test_ood']['exact'])}"])
+        if "lora-ff-r8" in SEEDS:
+            sd = SEEDS["lora-ff-r8"]
+            rows.append([f"Same, over {sd['n']} seeds", f"mean {pct(sd['audio']['mean'])}, range {pct(sd['audio']['min'])} to {pct(sd['audio']['max'])}"])
+        rows.append(["Original subsystems with adapter on", pct(l["metrics"]["test_id"]["exact"])])
+    f = RUNS.get("full-ft")
+    if f:
+        rows.append(["Full fine-tune, audio / original", f"{pct(f['metrics']['audio_test_id']['exact'])} / {pct(f['metrics']['test_id']['exact'])}"])
+    return md_table(["Quantity", "Value"], rows)
+
+
+def token(m):
+    kind, _, arg = m.group(1).partition(":")
+    p = arg.split(".")
+    if kind == "params":
+        return f"{RUNS['base']['config']['params']:,}"
+    if kind == "params_m":
+        return f"{RUNS['base']['config']['params'] / 1e6:.2f}"
+    if kind == "table":
+        return {"headline": headline, "cheatsheet": cheatsheet}[arg]()
+    try:
+        if kind == "ci":      # {{ci:test_final.base}} -> "68.8% to 74.7%"
+            sp, who = arg.split(".")
+            return f"{pct(STATS[sp][who][1])} to {pct(STATS[sp][who][2])}"
+        if kind == "diff":    # {{diff:test_final}} -> "+12.8 points (95% interval +9.5 to +16.1, p < 0.001)"
+            c = STATS[arg]["vs_baseline"]
+            return f"{pts(c['diff'])} points (95% interval {pts(c['diff_lo'])} to {pts(c['diff_hi'])}, {pval(c['p'])})"
+        if kind == "seed":    # {{seed:lora-ff-r8.audio.mean}}, {{seed:lora-ff-r8.audio.range}}, {{seed:lora-ff-r8.n}}
+            run, *rest = arg.rsplit(".", 2) if arg.count(".") >= 2 else arg.rsplit(".", 1)
+            if rest == ["n"]:
+                return str(SEEDS[run]["n"])
+            v = SEEDS[run][rest[0]]
+            return f"{pct(v['min'])} to {pct(v['max'])}" if rest[1] == "range" else pct(v[rest[1]])
+    except KeyError:
+        return "n/a"
+    run = max((k for k in RUNS if arg.startswith(k + ".")), key=len, default=None)  # run ids may contain dots
+    if run is None:
+        return "n/a"
+    p = [run] + arg[len(run) + 1:].split(".")
+    try:
+        if kind == "pct":
+            return pct(dig(RUNS[p[0]]["metrics"], p[1:]))
+        if kind == "raw":
+            return str(dig(RUNS[p[0]]["metrics"], p[1:]))
+        if kind == "mins":
+            return f"{dig(RUNS[p[0]]['metrics'], p[1:]) / 60:.0f}"
+        v = dig(RUNS[p[0]]["config"], p[1:])
+        return f"{v / 1e3:.0f}" if kind == "kb" else (f"{v:,}" if isinstance(v, int) else str(v))
+    except KeyError:
+        return "n/a"
+
+
+def render_templates():
+    for src in sorted((ROOT / "docs" / "templates").glob("*.md")):
+        dst = ROOT / "README.md" if src.name == "README.md" else ROOT / "docs" / src.name
+        dst.write_text(re.sub(r"\{\{([^}]+)\}\}", token, src.read_text()))
+        print("wrote", dst.relative_to(ROOT))
+
+
+def results():
+    out = ["# Results", "", "Generated by `scripts/make_results.py` from `artifacts/sluice.db`. Each table is followed by the query "
+           "behind it; run any of them with `python -m sluice.cli db \"...\"` or in the console on the site.", ""]
+
+    def section(title, body, sql=None, note=None, anchor=None):
+        out.extend([f"## {title}" + (f" <a id=\"{anchor}\"></a>" if anchor else ""), ""])
+        if note:
+            out.extend([note, ""])
+        out.extend([body, ""])
+        if sql:
+            out.extend(["```sql", sql.strip(), "```", ""])
+
+    order = "CASE m.split WHEN 'test_id' THEN 1 WHEN 'test_final' THEN 2 WHEN 'test_fresh' THEN 3 WHEN 'test_ood' THEN 4 ELSE 5 END"
+    t, q = sql_table(f"""
+SELECT m.run_id, m.split, m.n, m.exact_match, f.f1 AS field_f1, m.valid_rate, m.hallucination_rate
+FROM run_split_metrics m JOIN micro_f1 f USING (run_id, split)
+WHERE m.split IN ('test_id','test_final','test_fresh','test_ood','test_noisy')
+  AND m.run_id IN ('base','baseline','base-unconstrained','nocopy','nocopy-unconstrained','base-int8')
+ORDER BY CASE m.run_id WHEN 'base' THEN 0 WHEN 'baseline' THEN 1 WHEN 'base-unconstrained' THEN 2 WHEN 'nocopy' THEN 3 WHEN 'nocopy-unconstrained' THEN 4 ELSE 5 END, {order}""",
+                    fmt={3: pct, 4: pct, 5: pct, 6: pct})
+    section("Headline", t, q, "Test sets, 900 incidents each:\n\n"
+            "* `test_id`: in distribution. New values, phrasing the model has seen.\n"
+            "* `test_final`: **held-out, final.** 36 templates, component names and device families written after iteration 2 and before the final model was trained. Scored once; nothing was changed afterwards.\n"
+            "* `test_fresh`: held-out, development set B. Plain domain wording. Read during error analysis after iteration 2.\n"
+            "* `test_ood`: held-out, development set A. Deliberately free paraphrase, written before any training. Read during error analysis after iteration 1.\n"
+            "* `test_noisy`: typos, shouting and two to four unrelated lines; none of these in training.\n\n"
+            "Runs: `base` is Sluice; `baseline` the TF-IDF + regex pipeline; `base-unconstrained` the same weights with the schema state machine off; "
+            "`nocopy` a model trained without the copy head (if present); `base-int8` the weights the browser runs.")
+
+    if STATS:
+        rows = []
+        for sp, name in SETS:
+            if sp in STATS:
+                st, c = STATS[sp], STATS[sp]["vs_baseline"]
+                rows.append([name, f"{pct(st['base'][0])} ({pct(st['base'][1])} to {pct(st['base'][2])})", f"{pct(st['baseline'][0])} ({pct(st['baseline'][1])} to {pct(st['baseline'][2])})",
+                             f"{pts(c['diff'])} ({pts(c['diff_lo'])} to {pts(c['diff_hi'])})", c["only_a_right"], c["only_b_right"], pval(c["p"])])
+        section("Uncertainty", md_table(["Test set", "Sluice (95% interval)", "Baseline (95% interval)", "Difference, points", "Only Sluice right", "Only baseline right", "McNemar"], rows),
+                "SELECT a.exact, b.exact FROM predictions a JOIN predictions b ON b.sample_id = a.sample_id AND b.run_id = 'baseline' "
+                "JOIN samples s ON s.id = a.sample_id WHERE a.run_id = 'base' AND s.split = ?",
+                "Percentile bootstrap over the 900 incidents of each set (4,000 resamples, `sluice/stats.py`); the difference is paired on the same incidents, "
+                "and the last column is an exact McNemar test on the incidents where the two systems disagree. "
+                "These intervals describe sampling of test incidents. The base model was trained once, so they say nothing about run-to-run variation.")
+
+    nc = RUNS.get("nocopy")
+    if nc and "test_final" in nc["metrics"]:
+        b_, u_, nu_ = RUNS["base"]["metrics"], RUNS["base-unconstrained"]["metrics"], RUNS.get("nocopy-unconstrained", {}).get("metrics", {})
+        rows = [["Copy head (Sluice)"] + [pct(b_[s]["exact"]) for s, _ in SETS] + [pct(u_["test_final"]["halluc"])],
+                ["No copy head"] + [pct(nc["metrics"][s]["exact"]) for s, _ in SETS] + [pct(nu_["test_final"]["halluc"]) if "test_final" in nu_ else "n/a"]]
+        section("Ablation: the copy head", md_table(["Exact match, constrained"] + [n for _, n in SETS] + ["Invented value, constraint off (final)"], rows),
+                "SELECT run_id, split, exact_match, hallucination_rate FROM run_split_metrics WHERE run_id IN ('base', 'nocopy', 'base-unconstrained', 'nocopy-unconstrained')",
+                "Same data, same optimiser settings, same number of steps; the only change is that the output distribution is a plain vocabulary softmax "
+                "(`python -m sluice.train --run nocopy --no-copy`). Both rows use the schema constraint, so the no-copy model's values are still forced to be "
+                "spans of the input: it has to spell each value token by token from the vocabulary instead of pointing at it. One training run each.")
+
+    gate = RUNS.get("gate", {}).get("metrics", {})
+    if gate.get("base"):
+        rows = []
+        for key, name in (("base", "Base model"), ("audio", "With the audio adapter merged")):
+            if key in gate:
+                for cond, cname in (("in_distribution", "seen wording"), ("held_out", "held-out wording")):
+                    m = gate[key][cond]
+                    rows.append([f"{name}, {cname}", f"{m['probe_auroc']:.3f}", f"{m['mean_probe_auroc']:.3f}", f"{m['confidence_auroc']:.3f}", pct(m["incidents_kept"]), pct(m["unrelated_rejected"]), pct(m["unrelated_rejected_by_confidence"])])
+        section("Relevance gate", md_table(["", "AUROC, probe", "AUROC, mean-only probe", "AUROC, decoder confidence", "Incidents kept", "Unrelated rejected", "Unrelated rejected by confidence"], rows),
+                "SELECT metrics FROM runs WHERE run_id = 'gate'",
+                "The extractor always answers with one of its event types, so a whole-log run needs something that says \"not mine\". "
+                "The gate is a logistic regression on the frozen encoder's pooled states (mean and max over tokens), fitted on 1,500 incident lines and 1,500 unrelated "
+                "warning and error lines (`sluice/gate.py`). Each row scores 600 incident lines against 600 unrelated lines from templates and components that were not used to fit it. "
+                f"The threshold ({gate['base']['threshold']:.2f} for the base model) keeps 95% of validation incidents and was set without the held-out lines. "
+                "*Rejected by confidence* thresholds the decoder's confidence instead, at the same share of incidents kept. "
+                "The choice of pooling (mean and max instead of mean alone) was made on the held-out lines, so the probe column is slightly optimistic for held-out wording.")
+    mn = RUNS.get("mine", {}).get("metrics")
+    if mn:
+        section("Whole-log mode, end to end", md_table(["Lines", "Warning or worse", "Labelled incidents", "Reported", "Correctly reported", "Precision", "Recall", "Exact, of found", "Found and exact"],
+                [[f"{mn['lines']:,}", f"{mn['candidates']:,}", mn["labelled"], mn["reported"], mn["true_positives"], pct(mn["precision"]), pct(mn["recall"]), pct(mn["exact_on_found"]), pct(mn["end_to_end"])]]),
+                "SELECT metrics FROM runs WHERE run_id = 'mine'",
+                f"{mn['files']} generated logcat files: routine info/debug chatter, about 10% incident lines in held-out (final-set) wording and about 15% warnings and errors from "
+                "unrelated components in held-out wording (`Generator.log_file`). Every line at warning level or worse goes through the model alone; the gate decides whether its record is reported. "
+                "*Found and exact* is the end-to-end figure: the share of labelled incidents that were reported with every field right.")
+
+    import re
+    from sluice import datagen as dg
+    words = lambda t: {w for w in re.findall(r"[a-z]{3,}", re.sub(r"\{\w+\}", " ", t).lower())}
+    rows = []
+    for pool, name in (("final", "Held-out, final"), ("fresh", "Held-out, dev B"), ("ood", "Held-out, dev A")):
+        ov = []
+        for e, spec in dg.E.items():
+            if spec["sub"] != "audio" and pool in spec:
+                seen = set().union(*(words(x) for x in spec["train"] + dg.CUES[e]))
+                ov += [len(words(x) & seen) / max(1, len(words(x))) for x in spec[pool]]
+        rows.append([name, len(ov), pct(sum(ov) / len(ov), 0)])
+    section("How far the held-out sets are from training", md_table(["Set", "Templates", "Mean shared vocabulary"], rows),
+            note="Share of a held-out template's words (three letters or more) that occur in the training messages of the same event. "
+                 "An objective check that the final set was not written to be easier than development set B.")
+
+    for split, name in (("test_final", "held-out, final"), ("test_ood", "held-out, dev A")):
+        t, q = sql_table(f"""
+SELECT a.field, a.tp + a.fn AS labelled, a.precision AS sluice_p, a.recall AS sluice_r, a.f1 AS sluice_f1, b.f1 AS baseline_f1
+FROM field_f1 a JOIN field_f1 b ON b.field = a.field AND b.split = a.split AND b.run_id = 'baseline'
+WHERE a.run_id = 'base' AND a.split = '{split}' ORDER BY a.f1""", fmt={2: pct, 3: pct, 4: pct, 5: pct})
+        section(f"Field-level scores, {name}", t, q)
+
+    held = ",".join("'%s'" % x for x in sorted(dg.HELD_OUT_TAGS))
+    t, q = sql_table(f"""
+SELECT s.split, CASE WHEN json_extract(s.label, '$.comp') IN ({held}) THEN 'held-out name' ELSE 'name seen in training' END AS component_name,
+       COUNT(*) AS n, ROUND(AVG(json_extract(p.pred, '$.comp') = json_extract(s.label, '$.comp')), 4) AS component_correct
+FROM predictions p JOIN samples s ON s.id = p.sample_id
+WHERE p.run_id = 'base' AND s.split IN ('test_final', 'test_fresh', 'test_ood') GROUP BY 1, 2 ORDER BY 1, 2""", fmt={3: pct})
+    i2 = RUNS.get("base-iter2", {}).get("metrics", {}).get("test_fresh", {})
+    section("Copying component names it has never seen", t, q,
+            f"In iteration 2 this was {pct(i2.get('comp_acc_held_out_names'))} for held-out names against {pct(i2.get('comp_acc_seen_names'))} for seen ones (dev B): "
+            "the names were a closed list in training and the model memorised them. Iteration 3 samples a third of the names at random.")
+
+    t, q = sql_table("""
+SELECT s.split,
+       ROUND(AVG(u.hallucinated), 4) AS hallucinated_constraint_off, ROUND(AVG(1 - u.valid), 4) AS invalid_constraint_off,
+       ROUND(AVG(c.hallucinated), 4) AS hallucinated_constraint_on,  ROUND(AVG(1 - c.valid), 4) AS invalid_constraint_on,
+       ROUND(AVG(u.exact), 4) AS exact_off, ROUND(AVG(c.exact), 4) AS exact_on
+FROM predictions u JOIN predictions c ON c.sample_id = u.sample_id AND c.run_id = 'base'
+JOIN samples s ON s.id = u.sample_id
+WHERE u.run_id = 'base-unconstrained' AND s.split LIKE 'test%' GROUP BY s.split""", fmt={i: pct for i in range(1, 7)})
+    section("What the schema constraint prevents", t, q, "Same weights, decoded with and without the state machine.")
+
+    lora = [(k, v) for k, v in RUNS.items() if v["kind"] in ("lora", "full_ft") and "audio_test_id" in v["metrics"]]
+    if lora:
+        rows = []
+        for k, v in sorted(lora, key=lambda kv: (kv[1]["config"]["trainable_params"], kv[0])):
+            c, m = v["config"], v["metrics"]
+            rows.append([f"`{k}`", c["targets"], c["r"] or "", c["lr"], c["n_audio"], "yes" if c["replay"] else "no", f"{c['trainable_params']:,}",
+                         pct(m["audio_test_id"]["exact"]), pct(m["audio_test_ood"]["exact"]), pct(m["test_id"]["exact"])])
+        section("Fine-tuning study: adding the audio subsystem", md_table(
+            ["Run", "Adapted", "Rank", "LR", "Audio labels", "Replay", "Trainable", "Audio", "Audio held-out", "Original 3"], rows),
+            "SELECT run_id, config, metrics FROM runs WHERE kind IN ('lora', 'full_ft')",
+            f"Base model: {pct(RUNS['base']['metrics']['test_id']['exact'])} on the original subsystems, "
+            f"{pct(RUNS['base-on-audio']['metrics']['audio_test_id']['exact'])} on audio (it has never seen audio). "
+            "400 steps, batch 32; each row is one run (ids ending `-s1`, `-s2` repeat a configuration with another seed). *Replay* mixes an equal number of base incidents into the adaptation data. "
+            "*Original 3* is exact match on `test_id` with the adapted weights. *Audio held-out* uses free-paraphrase templates (the audio counterpart of dev A).")
+
+    if SEEDS:
+        rows = [[f"`{k}`", v["n"], f"{pct(v['audio']['mean'])} ({pct(v['audio']['min'])} to {pct(v['audio']['max'])})", f"{pct(v['audio_ood']['mean'])} ({pct(v['audio_ood']['min'])} to {pct(v['audio_ood']['max'])})",
+                 f"{pct(v['original']['mean'])} ({pct(v['original']['min'])} to {pct(v['original']['max'])})"] for k, v in sorted(SEEDS.items(), key=lambda kv: RUNS[kv[0]]["config"]["trainable_params"])]
+        section("Fine-tuning study: spread over seeds", md_table(["Configuration", "Runs", "Audio, mean (range)", "Audio held-out, mean (range)", "Original 3, mean (range)"], rows),
+                "SELECT run_id, json_extract(config, '$.seed'), metrics FROM runs WHERE kind IN ('lora', 'full_ft')",
+                "The configurations the conclusions rest on, repeated with three seeds (the seed changes the adapter initialisation, the batch order and which base incidents are replayed). "
+                "Everything else in the sweep is a single run.")
+
+    rc = {s: risk_coverage(con, "base", s) for s, _ in SETS}
+    keep = [i for i, p in enumerate(rc["test_id"]) if round(p["coverage"] * 100) % 10 == 0]
+    section("Accuracy against coverage", md_table(["Coverage"] + [n for _, n in SETS] + ["Threshold (held-out, final)"],
+            [[pct(rc["test_id"][i]["coverage"], 0)] + [pct(rc[s][i]["accuracy"]) for s, _ in SETS] + [f"{rc['test_final'][i]['threshold']:.3f}"] for i in keep]),
+            "SELECT p.conf, p.exact FROM predictions p JOIN samples s ON s.id = p.sample_id WHERE p.run_id = 'base' AND s.split = ? ORDER BY p.conf DESC",
+            "Predictions ranked by confidence (product of the model's token probabilities). Each row keeps the most confident share and reports exact match on it; "
+            "the rest would be escalated.")
+
+    tpl = ood_template_overlap(con)
+    lab = {"test_final": "final", "test_fresh": "dev B", "test_ood": "dev A"}
+    section("Held-out templates", md_table(["Set", "Template", "Shared vocabulary", "Event accuracy", "Exact match", "n"],
+            [[lab[t["set"]], f"`{t['text']}`", pct(t["overlap"], 0), pct(t["evt_acc"], 0), pct(t["exact"], 0), t["n"]]
+             for t in sorted(tpl, key=lambda t: (list(lab).index(t["set"]), t["evt_acc"]))]), anchor="held-out-templates",
+            note="*Shared vocabulary*: share of the template's content words that occur in the training messages (templates and cue phrases) of the same event.")
+
+    i1, i2 = RUNS.get("base-iter1"), RUNS.get("base-iter2")
+    if i1 and i2:
+        b, bl = RUNS["base"]["metrics"], RUNS["baseline"]["metrics"]
+        g = lambda m, s: pct(m[s]["exact"]) if s in m else "not built yet"
+        cols = ("test_id", "test_ood", "test_fresh", "test_noisy")
+        section("Iteration log", md_table(["", "In distribution", "Held-out, dev A", "Held-out, dev B", "Noisy"],
+                [["1. Templates only", *(g(i1["metrics"], s) for s in cols)],
+                 ["2. + fragment-composed messages, variable context, token dropout", *(g(i2["metrics"], s) for s in cols)],
+                 ["3. + sampled component and device names, partial cues (final)", *(g(b, s) for s in cols)],
+                 ["Classical baseline, iteration-3 data", *(g(bl, s) for s in cols)]]),
+                note="Each iteration came out of reading failures in this database, and each changed the training data, not the architecture. "
+                     "The test sets are regenerated with each dataset version (same templates, new sampled values), so rows are not on byte-identical inputs. "
+                     "Iterations 1 and 2 survive only as these headline numbers (runs `base-iter1`, `base-iter2`).")
+
+    b = RUNS["base"]
+    q8 = RUNS.get("base-int8", {}).get("metrics", {})
+    rows = [["Parameters", f"{b['config']['params']:,}"], ["Training time", f"{b['metrics']['train_seconds'] / 60:.1f} min, 2 CPU cores"],
+            ["PyTorch latency, one request", f"{b['metrics']['latency_single_ms']['p50']} ms median / {b['metrics']['latency_single_ms']['p95']} ms p95"]]
+    if q8:
+        rows += [["Weights float32", f"{q8['bytes_fp32'] / 1e6:.2f} MB"], ["Weights int8", f"{q8['bytes_int8'] / 1e6:.2f} MB"]]
+    section("Size and speed", md_table(["", ""], rows))
+    (ROOT / "docs" / "RESULTS.md").write_text("\n".join(out))
+    print("wrote docs/RESULTS.md")
+
+
+if __name__ == "__main__":
+    results()
+    render_templates()

@@ -1,0 +1,1 @@
+{"name": "sluice-web", "private": true, "type": "module", "description": "Marks web/*.js and tests/*.mjs as ES modules for Node."}

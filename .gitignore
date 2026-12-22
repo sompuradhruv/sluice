@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+artifacts/*.log
+artifacts/*.done
+artifacts/*.db-journal
+artifacts/nocopy.pt
+artifacts/full-ft.pt
+.DS_Store
+artifacts/adapters/*-s[0-9].pt

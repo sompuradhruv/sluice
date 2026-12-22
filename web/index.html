@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sluice: a log-to-record extraction transformer that runs in your browser</title>
+<meta name="description" content="Sluice is a 1.3 M-parameter transformer, written and trained from scratch, that turns raw camera, video codec, display and audio logs into structured incident records. Try it on one line or a whole log file; the model runs in this page.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sompuradhruv.github.io/sluice/">
+<meta property="og:title" content="Sluice: log-to-record extraction transformer">
+<meta property="og:description" content="A small transformer with a copy head and schema-constrained decoding, a LoRA fine-tuning study and a live evaluation database. Runs in the browser.">
+<meta property="og:image" content="https://sompuradhruv.github.io/sluice/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/martian-mono-var.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* Archivo and Martian Mono, SIL Open Font License 1.1 (see fonts/); served from this site, no third-party requests. */
+@font-face{font-family:"Archivo";src:url(fonts/archivo-var.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-style:normal;font-display:swap}
+@font-face{font-family:"Martian Mono";src:url(fonts/martian-mono-var.woff2) format("woff2");font-weight:100 800;font-stretch:75% 112.5%;font-style:normal;font-display:swap}
+/* Plan: a semiconductor datasheet on cool paper; the one loud element is the evaluation board (solder-mask green,
+   silkscreen white, gold for every value the model lifts out of the log). Left-aligned, numbered sections, ruled tables. */
+:root{color-scheme:light;--paper:#F4F6F3;--sheet:#FFFFFF;--ink:#14201B;--ink-2:#51605A;--rule:#C3CDC7;--rule-2:#E2E8E3;
+  --board:#0E4A3B;--board-deep:#082E25;--silk:#EAF2EC;--gold:#E6B840;--gold-ink:#3D2C00;--good:#0aac23;--crit:#dc3c3d;--warn:#fbb315;
+  --s1:#0b7a5c;--s2:#3a6fd8;--s3:#d9622b;--s4:#8a5cd6;
+  --sans:"Archivo","Helvetica Neue",Arial,sans-serif;--mono:"Martian Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 15.5px/1.55 var(--sans);-webkit-text-size-adjust:100%}
+a{color:var(--s1);text-underline-offset:2px}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.page{max-width:1180px;margin:0 auto;padding:0 24px 80px}
+code,.mono{font-family:var(--mono);font-stretch:80%;font-size:.86em}
+h1,h2,h3{text-wrap:balance;margin:0}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="page">
+
+<style>
+.mast{display:grid;grid-template-columns:1fr auto;gap:8px 32px;align-items:end;padding:28px 0 14px;border-bottom:4px solid var(--ink)}
+.mast h1{font-size:clamp(38px,7.2vw,84px);font-weight:800;font-stretch:125%;letter-spacing:-.035em;line-height:.9}
+.mast .doc{font-family:var(--mono);font-stretch:78%;font-size:11.5px;color:var(--ink-2);text-align:right;line-height:1.7}
+.mast .doc a{display:block;color:var(--ink);font-weight:600}
+.mast p{grid-column:1/-1;margin:6px 0 0;font-size:clamp(17px,2vw,21px);font-stretch:92%;max-width:60ch;line-height:1.35}
+.toc{display:flex;flex-wrap:wrap;gap:4px 18px;padding:9px 0 0;font-size:13px;font-stretch:88%;font-weight:600}
+.toc a{color:var(--ink);text-decoration:none;border-bottom:1px solid transparent}
+.toc a:hover{border-bottom-color:var(--ink)}
+@media (max-width:640px){.mast{grid-template-columns:1fr}.mast .doc{text-align:left}}
+</style>
+<header class="mast">
+  <h1>SLUICE-1M3</h1>
+  <div class="doc">SLDS001B<br>Rev B, December 2026<span id="mast-links"></span></div>
+  <p>Log-to-record extraction transformer. Reads raw camera, codec, display and audio logs and returns structured incident records, one line or a whole log file at a time. <span id="m-params">1.29 M</span> parameters, running in this browser tab.</p>
+</header>
+<nav class="toc" aria-label="Sections">
+  <a href="#board">Evaluation board</a><a href="#features">Features</a><a href="#fields">Record fields</a><a href="#specs">Specifications</a>
+  <a href="#figures">Typical characteristics</a><a href="#detail">Detailed description</a><a href="#database">Evaluation database</a>
+  <a href="#integration">Application information</a><a href="#prior">Prior art</a><a href="#limits">Limitations</a>
+</nav>
+
+<style>
+.board{position:relative;margin:22px 0 8px;background:var(--board);color:var(--silk);border-radius:14px;padding:30px 30px 26px;overflow:hidden;
+  box-shadow:inset 0 0 0 1px #0a3a2e,0 1px 0 #fff,0 14px 30px -18px rgba(8,46,37,.55)}
+.board canvas.traces{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hole{position:absolute;width:18px;height:18px;border-radius:50%;background:var(--paper);box-shadow:0 0 0 4px var(--gold),0 0 0 5px #9a7a1c}
+.hole.tl{top:10px;left:10px}.hole.tr{top:10px;right:10px}.hole.bl{bottom:10px;left:10px}.hole.br{bottom:10px;right:10px}
+.board>*:not(canvas):not(.hole){position:relative}
+.silk{font-family:var(--mono);font-stretch:80%;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:rgba(234,242,236,.82);display:flex;gap:8px;align-items:baseline;margin:0 0 6px}
+.silk b{font-weight:700;color:var(--silk);border:1px solid rgba(234,242,236,.55);padding:0 4px;border-radius:2px}
+.bgrid{display:grid;grid-template-columns:minmax(0,1.15fr) 112px minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:900px){.bgrid{grid-template-columns:minmax(0,1fr)}.chipcol{flex-direction:row!important;justify-content:flex-start!important;padding-top:0!important}}
+.inset{background:var(--board-deep);border:1px solid #06231c;border-radius:6px;box-shadow:inset 0 1px 0 rgba(0,0,0,.4),0 1px 0 rgba(255,255,255,.07)}
+#log{display:block;width:100%;min-height:150px;resize:vertical;padding:12px 14px;color:var(--silk);font-family:var(--mono);font-stretch:76%;font-size:12.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;caret-color:var(--gold)}
+#log::placeholder{color:rgba(234,242,236,.45)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+.chips button{background:transparent;border:1px solid rgba(234,242,236,.4);color:var(--silk);border-radius:99px;padding:3px 11px;font-size:12.5px;font-stretch:88%;cursor:pointer}
+.chips button:hover{border-color:var(--gold);color:var(--gold)}
+.chips button[aria-pressed=true]{background:var(--silk);color:var(--board-deep);border-color:var(--silk)}
+.chips .grp{font-family:var(--mono);font-stretch:80%;font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;align-self:center;margin:0 2px 0 6px}
+.chipcol{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:22px}
+.ic{width:112px;height:112px;position:relative;padding:7px}
+.ic::before,.ic::after{content:"";position:absolute;left:0;right:0;top:18px;bottom:18px;background:repeating-linear-gradient(#c9a23a 0 4px,transparent 4px 10px)}
+.ic::after{left:18px;right:18px;top:0;bottom:0;background:repeating-linear-gradient(90deg,#c9a23a 0 4px,transparent 4px 10px)}
+.ic div{position:relative;z-index:1;height:100%;background:#141a17;border-radius:4px;display:grid;place-content:center;text-align:center;font-family:var(--mono);font-stretch:76%;font-size:9px;line-height:1.5;color:#c9d2cc;box-shadow:0 0 0 1px #000,0 2px 0 rgba(255,255,255,.08)}
+.ic b{font-size:11px;color:#fff;letter-spacing:.02em}.ic i{position:absolute;left:7px;top:7px;width:7px;height:7px;border-radius:50%;background:#2a332e}
+.led{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-stretch:80%;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.led i{width:11px;height:11px;border-radius:50%;background:#23463c;box-shadow:inset 0 0 0 1px rgba(0,0,0,.5)}
+.led[data-s=ok] i{background:#39e06a;box-shadow:0 0 10px #39e06a}.led[data-s=bad] i{background:#ff5d5d;box-shadow:0 0 10px #ff5d5d}.led[data-s=busy] i{background:var(--gold);box-shadow:0 0 10px var(--gold)}
+.dip{background:#b3261e;border-radius:4px;padding:7px 8px 5px;display:grid;gap:6px;box-shadow:inset 0 0 0 1px #7d1712;width:112px}
+.dip label{display:grid;grid-template-columns:30px 1fr;gap:7px;align-items:center;font-family:var(--mono);font-stretch:76%;font-size:8.5px;letter-spacing:.05em;text-transform:uppercase;color:#fff;cursor:pointer;line-height:1.15}
+.dip input{appearance:none;width:30px;height:15px;background:#3b0b08;border-radius:2px;position:relative;cursor:pointer;margin:0}
+.dip input::after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;background:#f4f1ea;border-radius:1px;transition:transform .12s}
+.dip input:checked::after{transform:translateX(15px)}
+.go{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.btn{background:var(--gold);color:var(--gold-ink);border:0;border-radius:5px;padding:9px 18px;font-weight:700;font-stretch:95%;cursor:pointer;box-shadow:0 2px 0 #9a7a1c}
+.btn:hover{filter:brightness(1.06)}.btn:active{transform:translateY(1px);box-shadow:0 1px 0 #9a7a1c}
+.btn.ghost{background:transparent;color:var(--silk);box-shadow:inset 0 0 0 1px rgba(234,242,236,.5);font-weight:600}
+.meter{font-family:var(--mono);font-stretch:78%;font-size:11px;color:rgba(234,242,236,.8)}
+#rec{padding:6px 0;min-height:150px}
+.frow{display:grid;grid-template-columns:54px minmax(0,1fr) 62px;gap:10px;align-items:center;padding:5px 14px;border-bottom:1px solid rgba(234,242,236,.08)}
+.frow:last-child{border-bottom:0}
+.frow .k{font-family:var(--mono);font-stretch:78%;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+.frow .v{font-family:var(--mono);font-stretch:80%;font-size:14px;overflow-wrap:anywhere}
+.frow .v.copy{color:var(--gold)}.frow .v.bad{color:#ff8d8d;text-decoration:underline wavy #ff5d5d}
+.frow .c{height:5px;background:rgba(234,242,236,.14);border-radius:3px;overflow:hidden}.frow .c i{display:block;height:100%;background:var(--silk)}
+.frow:hover,.frow.hot{background:rgba(230,184,64,.1)}
+.recfoot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:10px}
+.recfoot .msg{font-size:13px;font-stretch:90%;flex:1 1 220px}
+.traces2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:20px}
+@media (max-width:900px){.traces2{grid-template-columns:minmax(0,1fr)}}
+.tp{padding:10px 12px;font-family:var(--mono);font-stretch:76%;font-size:12px;line-height:1.9;min-height:92px;overflow-x:auto}
+.st{padding:1px 0;border-radius:2px;white-space:pre}
+.st.ts{opacity:.45}.st.val{background:var(--gold);color:var(--gold-ink);font-weight:600}
+.st.att{box-shadow:0 -2px 0 var(--gold) inset}
+.ot{display:inline-flex;flex-direction:column;vertical-align:top;margin:0 3px 5px 0;cursor:default}
+.ot span{padding:0 5px;border-radius:3px;background:rgba(234,242,236,.1);white-space:pre}
+.ot.key span{background:transparent;box-shadow:inset 0 0 0 1px var(--gold);color:var(--gold)}
+.ot.ovr span{box-shadow:inset 0 0 0 1px #ff8d8d}
+.ot i{height:3px;margin-top:2px;border-radius:2px;background:linear-gradient(90deg,var(--gold) var(--c,0%),rgba(234,242,236,.35) 0)}
+.ot.hot span{outline:1px solid var(--silk)}
+.tip{font-family:var(--sans);font-size:12.5px;font-stretch:90%;line-height:1.45;color:rgba(234,242,236,.92);margin:8px 2px 0;min-height:2.9em}
+.tip b{color:var(--gold)}
+.modes{display:inline-flex;margin:0 0 18px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(234,242,236,.45);overflow:hidden}
+.modes button{background:transparent;border:0;color:var(--silk);padding:7px 16px;font-weight:600;font-stretch:92%;font-size:14px;cursor:pointer}
+.modes button[aria-selected=true]{background:var(--silk);color:var(--board-deep)}
+.modes button:focus-visible{outline-offset:-3px}
+.fgrid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:900px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+#flog{display:block;width:100%;height:214px;resize:vertical;padding:12px 14px;color:var(--silk);font-family:var(--mono);font-stretch:76%;font-size:11.5px;line-height:1.6;white-space:pre;overflow:auto;caret-color:var(--gold)}
+#flog::placeholder{color:rgba(234,242,236,.5);white-space:pre-wrap}
+#flog.over{outline:2px dashed var(--gold);outline-offset:2px}
+.check{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;font-stretch:92%;cursor:pointer}
+.check input{accent-color:var(--gold);width:15px;height:15px;margin:0}
+.board select{background:var(--board-deep);color:var(--silk);border:1px solid rgba(234,242,236,.4);border-radius:5px;padding:7px 8px;font-size:13.5px;font-stretch:92%}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:hidden}
+.stat{padding:11px 14px 10px;border-bottom:1px solid rgba(234,242,236,.1)}
+.stat:nth-child(odd){border-right:1px solid rgba(234,242,236,.1)}
+.stat:nth-last-child(-n+2){border-bottom:0}
+.stat b{display:block;font-family:var(--mono);font-stretch:80%;font-size:24px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.stat.hit b{color:var(--gold)}
+.stat span{font-size:12.5px;font-stretch:90%;color:rgba(234,242,236,.8)}
+.prog{height:4px;background:rgba(234,242,236,.14);border-radius:2px;overflow:hidden;margin-top:12px}
+.prog i{display:block;height:100%;width:0;background:var(--gold)}
+.fhead{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:20px 0 6px}
+.fhead .silk{margin:0}
+.fhead div{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.btn.sm{padding:5px 11px;font-size:13px}
+#found{max-height:430px;overflow:auto}
+#found table{width:100%;border-collapse:collapse;font-family:var(--mono);font-stretch:78%;font-size:12px}
+#found th{position:sticky;top:0;z-index:1;background:var(--board-deep);text-align:left;padding:8px 10px;font-weight:600;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:rgba(234,242,236,.8);border-bottom:1px solid rgba(234,242,236,.25);white-space:nowrap}
+#found td{padding:5px 10px;border-bottom:1px solid rgba(234,242,236,.07);vertical-align:top;white-space:nowrap}
+#found td.c{color:var(--gold)}
+#found td.r,#found th.r{text-align:right;font-variant-numeric:tabular-nums}
+#found tbody tr{cursor:pointer}
+#found tbody tr:hover,#found tbody tr:focus-visible{background:rgba(230,184,64,.12)}
+#found tr.rej td{color:rgba(234,242,236,.5)}
+#found tr.rej td.c{color:rgba(230,184,64,.5)}
+#found .empty{padding:22px 14px;font-family:var(--sans);font-size:14px;color:rgba(234,242,236,.8);white-space:normal}
+.sev{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--silk)}
+.sev.fatal{background:#ff5d5d}.sev.error{background:#ff9d5c}.sev.warn{background:var(--gold)}
+.mark{font-family:var(--sans);font-size:11.5px;font-stretch:88%;font-weight:600;padding:0 6px;border-radius:3px;box-shadow:inset 0 0 0 1px currentColor}
+.mark.ok{color:#7fe0a3}.mark.miss{color:#ff9d9d}
+</style>
+<section class="board" id="board" aria-label="Evaluation board: try the model">
+  <canvas class="traces" id="traces" aria-hidden="true"></canvas>
+  <span class="hole tl"></span><span class="hole tr"></span><span class="hole bl"></span><span class="hole br"></span>
+  <div class="modes" role="tablist" aria-label="What to read">
+    <button type="button" role="tab" id="mode-one" aria-selected="true" aria-controls="pane-one">One incident</button>
+    <button type="button" role="tab" id="mode-file" aria-selected="false" aria-controls="pane-file">Whole log file</button>
+  </div>
+  <div id="pane-one" role="tabpanel" aria-labelledby="mode-one">
+  <div class="bgrid">
+    <div>
+      <p class="silk"><b>J1</b> Log in. Paste one incident, or pick an example</p>
+      <textarea id="log" class="inset" spellcheck="false" aria-label="Raw log input" placeholder="Paste a few log lines here"></textarea>
+      <div class="chips" id="examples" role="group" aria-label="Example incidents"></div>
+      <div class="go">
+        <button class="btn" id="run" type="button">Extract record</button>
+        <button class="btn ghost" id="shuffle" type="button">Another held-out example</button>
+        <span class="meter" id="meter" aria-live="polite">Loading model</span>
+      </div>
+    </div>
+    <div class="chipcol">
+      <div class="ic" aria-hidden="true"><div><i></i><b>SLUICE</b><span>1M3-INT8</span><span>2652</span></div></div>
+      <div class="led" id="led" data-s="busy"><i></i><span id="led-t">Loading</span></div>
+      <div class="dip" role="group" aria-label="Decoder switches">
+        <label><input type="checkbox" id="sw-constrain" checked><span>Schema constraint</span></label>
+        <label><input type="checkbox" id="sw-adapter"><span>Audio adapter</span></label>
+      </div>
+    </div>
+    <div>
+      <p class="silk"><b>J2</b> Record out</p>
+      <div id="rec" class="inset" aria-live="polite"></div>
+      <div class="recfoot">
+        <span class="msg" id="status"></span>
+        <button class="btn ghost" id="copy" type="button">Copy JSON</button>
+      </div>
+    </div>
+  </div>
+  <div class="traces2">
+    <div>
+      <p class="silk"><b>TP1</b> Source tokens. Gold marks what was copied</p>
+      <div class="tp inset" id="srcview"></div>
+    </div>
+    <div>
+      <p class="silk"><b>TP2</b> Decoded tokens. Bar shows copy share. Hover one</p>
+      <div class="tp inset" id="outview"></div>
+    </div>
+  </div>
+  <p class="tip" id="tip">Edit the numbers, the device name or the error code in the log and extract again: the record follows, because values are copied from the input rather than recalled. Switch the schema constraint off to see what the raw model would have written.</p>
+  </div>
+  <div id="pane-file" role="tabpanel" aria-labelledby="mode-file" hidden>
+    <div class="fgrid">
+      <div>
+        <p class="silk"><b>J3</b> Log file in. Drop a file on the box, paste, or load the sample</p>
+        <textarea id="flog" class="inset" spellcheck="false" aria-label="Log file contents" placeholder="Drop a .log or .txt file here, or paste logcat or kernel log output.&#10;&#10;Nothing is uploaded: the file is read and mined inside this tab."></textarea>
+        <div class="go">
+          <button class="btn" id="mine" type="button">Find incidents</button>
+          <button class="btn ghost" id="sample" type="button">Load the sample log</button>
+          <button class="btn ghost" id="pick" type="button">Choose a file</button>
+          <input type="file" id="file" accept=".log,.txt,text/plain" hidden>
+          <label class="check"><input type="checkbox" id="sw-adapter2">Audio adapter</label>
+          <select id="mine-where" aria-label="Where the model runs" hidden><option value="browser">Run in this browser</option><option value="server">Run on the API server</option></select>
+        </div>
+        <p class="meter" id="fmeter" aria-live="polite" style="margin:10px 0 0"></p>
+      </div>
+      <div>
+        <p class="silk"><b>J4</b> Summary</p>
+        <div class="stats inset">
+          <div class="stat"><b id="s-lines">0</b><span>lines read</span></div>
+          <div class="stat"><b id="s-cand">0</b><span>at warning level or worse</span></div>
+          <div class="stat hit"><b id="s-inc">0</b><span>incidents found</span></div>
+          <div class="stat"><b id="s-rej">0</b><span>set aside as another component's</span></div>
+        </div>
+        <div class="prog" aria-hidden="true"><i id="prog"></i></div>
+        <p class="tip" id="ftip">Each line at warning level or worse goes through the model on its own. A probe on the encoder then scores how much the line resembles an incident from a subsystem the model knows; lines under the threshold are set aside.</p>
+      </div>
+    </div>
+    <div class="fhead">
+      <p class="silk"><b>TP3</b> Records. Select a row to open that line on the board</p>
+      <div>
+        <label class="check"><input type="checkbox" id="show-rej">Show lines set aside</label>
+        <button class="btn ghost sm" id="dl-csv" type="button" disabled>Download CSV</button>
+        <button class="btn ghost sm" id="dl-json" type="button" disabled>Download JSON</button>
+      </div>
+    </div>
+    <div class="inset" id="found"><p class="empty">No log read yet. The sample is 400 lines of generated logcat, the first of the five evaluation logs behind section 5.3: labelled incidents in wording the model never trained on, among routine chatter and other components' errors.</p></div>
+  </div>
+</section>
+
+<style>
+section.ds,div.ds{padding-top:34px}
+.ds>h2{font-size:22px;font-weight:800;font-stretch:108%;letter-spacing:-.01em;border-top:2px solid var(--ink);padding-top:8px;margin-bottom:12px;display:flex;gap:14px}
+.ds>h2 .n,.ds h3 .n{font-variant-numeric:tabular-nums}
+.ds h3{font-size:16px;font-weight:700;font-stretch:100%;margin:22px 0 8px;display:flex;gap:10px}
+.ds p{max-width:72ch;margin:0 0 10px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 36px}
+@media (max-width:900px){.three{grid-template-columns:minmax(0,1fr)}}
+.three h2{font-size:17px;font-weight:800;font-stretch:104%;border-top:2px solid var(--ink);padding-top:7px;margin:0 0 8px;display:flex;gap:10px}
+ul.dash{list-style:none;margin:0;padding:0}
+ul.dash li{padding:4px 0 4px 16px;position:relative;font-stretch:94%;line-height:1.4}
+ul.dash li::before{content:"";position:absolute;left:0;top:.72em;width:7px;height:2px;background:var(--ink)}
+ul.dash b{font-weight:700;font-variant-numeric:tabular-nums}
+#limlist li{max-width:88ch}
+#revtbl td:first-child{white-space:nowrap}
+</style>
+<div class="three ds" id="features">
+  <div>
+    <h2><span class="n">1</span>Features</h2>
+    <ul class="dash" id="feat">
+      <li><b id="f-params">1.29 M</b> parameters, <b id="f-size">1.32 MB</b> as int8; no server, no GPU</li>
+      <li>Exact match <b id="f-id">–</b> in distribution, <b id="f-final">–</b> on held-out phrasing, <b id="f-noisy">–</b> with typos and extra lines (classical baseline: <span id="f-bl">–</span>)</li>
+      <li>Schema-valid output <b id="f-valid">–</b> and hallucinated values <b id="f-hall">–</b>, guaranteed by the decoder rather than hoped for</li>
+      <li>New subsystem added with a <b id="f-lora">–</b> LoRA adapter trained on 800 labelled incidents: <b id="f-lora-acc">–</b> exact match on it</li>
+      <li>Whole-log mode: a relevance gate tells incidents from other components' errors, <b id="f-gate">–</b> AUROC on held-out lines</li>
+      <li>Median latency on this device: <b id="f-lat">measuring</b></li>
+      <li>REST, MCP and LangChain front ends over one NumPy-only runtime</li>
+    </ul>
+  </div>
+  <div>
+    <h2><span class="n">2</span>Applications</h2>
+    <ul class="dash">
+      <li>Triage of camera, video codec, display and audio failures from logcat and kernel logs</li>
+      <li>Turning ticket text and attached log fragments into rows a dashboard can count</li>
+      <li>Regression mining across builds: which event types and error codes are new</li>
+      <li>A tool an LLM agent calls instead of reading megabytes of log itself</li>
+      <li>On-device extraction where logs are proprietary and cannot be sent to an external API</li>
+    </ul>
+  </div>
+  <div>
+    <h2><span class="n">3</span>Description</h2>
+    <p>Sluice is an encoder-decoder transformer with a pointer-generator copy head, trained from scratch in PyTorch on labelled multimedia-pipeline incidents. A state machine constrains decoding to the record schema, and to spans of the input for copied fields.</p>
+    <p>Everything measured is stored in one SQLite database. The tables and figures below are queries over it, and <a href="#database">section 8</a> lets you run your own.</p>
+  </div>
+</div>
+
+<style>
+.tbl{width:100%;border-collapse:collapse;background:var(--sheet);font-size:14px;font-stretch:92%}
+.tbl th{font-weight:700;font-stretch:84%;font-size:12.5px;text-align:left;padding:7px 10px;border-bottom:2px solid var(--ink);border-top:2px solid var(--ink);white-space:nowrap}
+.tbl td{padding:6px 10px;border-bottom:1px solid var(--rule-2);vertical-align:top}
+.tbl td.r,.tbl th.r{text-align:right;font-variant-numeric:tabular-nums}
+.tbl tr.grp td{background:var(--paper);font-weight:700;font-stretch:88%;font-size:12.5px;border-bottom:1px solid var(--rule)}
+.tbl tr.us td{font-weight:600}
+.scroll{overflow-x:auto;border:1px solid var(--rule)}
+.tag{display:inline-block;font-family:var(--mono);font-stretch:76%;font-size:10.5px;padding:1px 6px;border-radius:3px;border:1px solid var(--rule);white-space:nowrap}
+.tag.copy{background:#FBF0CC;border-color:#E6C96A;color:#5A4200}.tag.enum{background:#DDEEE7;border-color:#9CC9B8;color:#0B4A39}
+.note{font-size:13px;color:var(--ink-2);max-width:80ch;margin-top:8px}
+</style>
+<section class="ds" id="fields">
+  <h2><span class="n">4</span>Record fields</h2>
+  <p>A record has up to eleven fields, always in this order. Three are required. <span class="tag enum">enum</span> fields take a value from a closed list; <span class="tag copy">copy</span> fields are lifted character for character from the input.</p>
+  <div class="scroll"><table class="tbl" id="fieldtbl"><thead><tr><th>Field</th><th>Kind</th><th>Meaning</th><th>Values or example</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="ds" id="specs">
+  <h2><span class="n">5</span>Specifications</h2>
+  <h3><span class="n">5.1</span>Absolute maximum ratings</h3>
+  <div class="scroll"><table class="tbl"><thead><tr><th>Parameter</th><th class="r">Max</th><th>Unit</th><th>Beyond the limit</th></tr></thead><tbody>
+    <tr><td>Input length</td><td class="r" id="lim-src">160</td><td>tokens</td><td>Input is truncated; later lines are not read</td></tr>
+    <tr><td>Output length</td><td class="r" id="lim-tgt">47</td><td>tokens</td><td>Decoding stops; the record may miss trailing fields</td></tr>
+    <tr><td>Copied value length</td><td class="r">16</td><td>tokens</td><td>The value is closed at 16 tokens</td></tr>
+    <tr><td>Incidents per input</td><td class="r">1</td><td></td><td>The most severe line wins; other lines are treated as context. Whole-log mode feeds lines one at a time</td></tr>
+    <tr><td>Log file size, this page</td><td class="r">4</td><td>MB</td><td>The file is refused; the command-line tool has no limit</td></tr>
+  </tbody></table></div>
+  <h3><span class="n">5.2</span>Performance characteristics</h3>
+  <p>Five test sets of 900 incidents each. <b>In distribution</b>: new values in phrasing the model has seen. <b>Held-out, final</b>: 36 message templates, component names and device families written before the final model was trained, and scored once. <b>Held-out, dev A</b> and <b>dev B</b>: earlier held-out sets that were read during error analysis, so they count as development data; A is deliberately free paraphrase, B is plain wording. <b>Noisy</b>: typos, shouting and two to four unrelated lines, none of which were used in training.</p>
+  <div class="scroll"><table class="tbl" id="perftbl"><thead><tr><th>System</th><th>Test set</th><th class="r">Exact match</th><th class="r">95% interval</th><th class="r">Field F1</th><th class="r">Schema-valid</th><th class="r">Hallucinated value</th></tr></thead><tbody></tbody></table></div>
+  <p class="note" id="perfnote">Exact match: every field of the record equals the label. Field F1: micro-averaged over fields. Hallucinated value: at least one copied field does not occur in the input. Intervals are percentile bootstrap over the 900 incidents of a set (4,000 resamples); they describe sampling of test incidents, not of training runs.</p>
+  <p class="note" id="signote"></p>
+  <h3><span class="n">5.3</span>Whole-log mode</h3>
+  <p>The extractor always answers with one of its event types, so on a real log something has to say "not mine" first. A logistic-regression probe on the frozen encoder does that. It is scored on incident wording, component names and unrelated error lines that were not used to fit it.</p>
+  <div class="scroll"><table class="tbl" id="gatetbl"><thead><tr><th>Measure</th><th class="r">Seen wording</th><th class="r">Held-out wording</th><th>Condition</th></tr></thead><tbody></tbody></table></div>
+  <p class="note" id="gatenote"></p>
+  <h3><span class="n">5.4</span>Size and speed</h3>
+  <div class="scroll"><table class="tbl" id="sizetbl"><thead><tr><th>Item</th><th class="r">Value</th><th>Condition</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<style>
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 30px}
+@media (max-width:900px){.figs{grid-template-columns:minmax(0,1fr)}}
+figure.fig{margin:0;min-width:0}
+.fig .plot{background:var(--sheet);border:1px solid var(--ink);padding:10px 10px 4px;position:relative}
+.fig svg{display:block;width:100%;height:auto;overflow:visible}
+.fig figcaption{font-size:13px;font-stretch:90%;margin-top:7px;line-height:1.4}
+.fig figcaption b{font-weight:700}
+.fig .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;font-stretch:88%;padding:0 4px 6px}
+.fig .legend span{display:inline-flex;align-items:center;gap:6px}
+.fig .legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.fig details{font-size:12.5px;margin-top:4px}
+.fig details summary{cursor:pointer;color:var(--ink-2)}
+.fig details table{border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums}
+.fig details td,.fig details th{padding:2px 10px 2px 0;text-align:left;border-bottom:1px solid var(--rule-2)}
+.ctip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;font-stretch:90%;line-height:1.4;padding:5px 8px;border-radius:4px;white-space:nowrap;z-index:5;transform:translate(-50%,-110%);opacity:0}
+.ctip.on{opacity:1}
+</style>
+<section class="ds" id="figures">
+  <h2><span class="n">6</span>Typical characteristics</h2>
+  <p>Every figure is drawn from the evaluation database. Hover for values; each has its numbers as a table underneath.</p>
+  <div class="figs" id="figs"></div>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:10px 40px;align-items:start}
+@media (max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.block svg{width:100%;height:auto;display:block}
+.block{background:var(--sheet);border:1px solid var(--ink);padding:12px}
+pre.code{margin:0;background:var(--board-deep);color:var(--silk);padding:14px 16px;border-radius:6px;font-family:var(--mono);font-stretch:76%;font-size:12px;line-height:1.65;overflow-x:auto;white-space:pre}
+.iter{border-left:4px solid var(--gold);padding:2px 0 2px 16px;margin:6px 0 0}
+</style>
+<section class="ds" id="detail">
+  <h2><span class="n">7</span>Detailed description</h2>
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0"><span class="n">7.1</span>Functional block diagram</h3>
+      <div class="block" id="blockdiagram"></div>
+      <h3><span class="n">7.2</span>Why copying is exact</h3>
+      <p>The tokenizer never glues whitespace to a token: a space is a one-bit feature on the next token. So <code>imx766</code> is the same token sequence after a space, after <code>=</code> and inside an output record, and "copy" means pointing at input positions. At each step the output distribution mixes a vocabulary softmax with attention over the input, weighted by a learned gate. The bars under the decoded tokens on the board show that gate. <span id="ablation"></span></p>
+    </div>
+    <div>
+      <h3 style="margin-top:0"><span class="n">7.3</span>Why the output cannot be malformed</h3>
+      <p>A state machine tracks where the decoder is in the record. For an enum field it allows only tokens that continue a legal value, and only event types that belong to the subsystem already chosen. For a copy field it allows only tokens that extend a contiguous span of the input. The decoder takes the most probable allowed token. Validity and the absence of invented values are properties of the decoder, not of the weights.</p>
+      <h3><span class="n">7.4</span>Adapters</h3>
+      <p>A new team does not get a new model. Low-rank matrices <code>B·A</code> are trained beside the frozen projections and shipped alone; the browser merges <code>W + (α/r)·B·A</code> when you flip the adapter switch. The base weights are untouched, so removing the adapter restores the original behaviour exactly.</p>
+      <h3><span class="n">7.5</span>Knowing what is not an incident</h3>
+      <p>A decoder constrained to the schema cannot decline to answer: shown <code>Vold: fsck failed</code>, it will still name one of its camera, codec or display events. The relevance gate is a second, tiny reader of the same encoder output. The encoder states are averaged and max-pooled over tokens (256 numbers) and one linear layer turns them into a score; the encoder itself is not retrained. Whole-log mode keeps a record only when the score clears a threshold set to retain 95% of validation incidents. The probe separates the two kinds of line much better than the decoder's own confidence does, which is the comparison in section 5.3.</p>
+    </div>
+  </div>
+  <h3><span class="n">7.6</span>Three iterations, each from reading failures in the database</h3>
+  <div class="iter" id="iter"></div>
+</section>
+
+<style>
+.dbgrid{display:grid;grid-template-columns:minmax(0,330px) minmax(0,1fr);gap:18px 26px;align-items:start}
+@media (max-width:900px){.dbgrid{grid-template-columns:minmax(0,1fr)}}
+.q{display:grid;gap:6px}
+.q button{text-align:left;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:7px 10px;cursor:pointer;font-size:13.5px;font-stretch:92%}
+.q button:hover{border-color:var(--ink)}.q button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--gold)}
+#sql{display:block;width:100%;min-height:118px;resize:vertical;background:var(--board-deep);color:var(--silk);border:0;border-radius:6px;padding:12px 14px;font-family:var(--mono);font-stretch:76%;font-size:12.5px;line-height:1.6;white-space:pre;overflow:auto}
+.dbbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.btn.ink{background:var(--ink);color:#fff;box-shadow:none}
+.btn.line{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);font-weight:600}
+#dbstatus{font-size:13px;color:var(--ink-2)}
+#dbout{max-height:420px;overflow:auto;border:1px solid var(--rule);background:var(--sheet)}
+#dbout table{border-collapse:collapse;width:100%;font-size:12.5px}
+#dbout th{position:sticky;top:0;background:var(--sheet);text-align:left;padding:6px 10px;border-bottom:2px solid var(--ink);font-stretch:84%;white-space:nowrap}
+#dbout td{padding:5px 10px;border-bottom:1px solid var(--rule-2);font-family:var(--mono);font-stretch:76%;font-size:11.5px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;max-width:520px}
+.dbbar select{border:1px solid var(--rule);border-radius:5px;padding:8px 8px;background:var(--sheet);font-size:14px}
+</style>
+<section class="ds" id="database">
+  <h2><span class="n">8</span>Evaluation database</h2>
+  <p>This is a real SQLite database running in your tab: <span id="db-counts">the labelled test and validation data, a sample of the training data, every run and its per-sample predictions</span>. It is built by the same schema file the Python pipeline uses. Pick a question or write SQL.</p>
+  <div class="dbgrid">
+    <div>
+      <div class="q" id="queries" role="group" aria-label="Prepared queries"></div>
+    </div>
+    <div>
+      <textarea id="sql" spellcheck="false" aria-label="SQL query"></textarea>
+      <div class="dbbar"><button class="btn ink" id="runsql" type="button">Run query</button><select id="db-where" aria-label="Which copy of the database" hidden><option value="browser">on the copy in this tab</option><option value="server">on the API server</option></select><span id="dbstatus" aria-live="polite">Database loads when you first run a query.</span></div>
+      <div id="dbout"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.tabs{display:flex;flex-wrap:wrap;gap:0;border-bottom:2px solid var(--ink)}
+.tabs button{background:transparent;border:0;padding:7px 14px;cursor:pointer;font-weight:600;font-stretch:90%;font-size:14px;border-radius:4px 4px 0 0}
+.tabs button[aria-selected=true]{background:var(--ink);color:#fff}
+.tabpanel{margin-top:12px}
+.api{margin-top:16px;border:1px solid var(--ink);background:var(--sheet);padding:14px 16px}
+.api h3{margin:0 0 6px}
+.api .state{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.api .state i{width:10px;height:10px;border-radius:50%;background:var(--rule)}
+.api[data-s=up] .state i{background:var(--good)}.api[data-s=wake] .state i{background:var(--warn)}.api[data-s=down] .state i{background:var(--crit)}
+.api p{margin:6px 0 0;max-width:80ch}
+.api .acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.api pre{margin:10px 0 0;font-family:var(--mono);font-stretch:78%;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);padding:10px 12px;border-radius:4px}
+</style>
+<section class="ds" id="integration">
+  <h2><span class="n">9</span>Application information</h2>
+  <p>The same weights run in three places: PyTorch for training and evaluation, a NumPy runtime behind the API and the command line, and a JavaScript runtime on this page. Tests hold all three to the same output tokens. One <code>Extractor</code> object sits behind every Python front end, so a REST caller, an MCP client and a LangChain agent get identical records.</p>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="tabpanel"><pre class="code" id="tabcode"></pre></div>
+  <div class="api" id="api" data-s="none">
+    <h3><span class="n">9.1</span>Live API</h3>
+    <span class="state"><i></i><span id="api-state">Checking</span></span>
+    <p id="api-note"></p>
+    <div class="acts" id="api-acts" hidden>
+      <button class="btn line" id="api-run" type="button">Send the board's input to the API</button>
+      <a id="api-docs" href="#">OpenAPI reference</a>
+    </div>
+    <pre id="api-out" hidden></pre>
+  </div>
+</section>
+
+<section class="ds" id="prior">
+  <h2><span class="n">10</span>Prior art this builds on</h2>
+  <div class="scroll"><table class="tbl" id="reftbl"><thead><tr><th>Idea</th><th>Source</th><th>How it is used here</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="ds" id="limits">
+  <h2><span class="n">11</span>Limitations</h2>
+  <ul class="dash" id="limlist"></ul>
+  <h3><span class="n">11.1</span>Revision history</h3>
+  <div class="scroll"><table class="tbl" id="revtbl"><thead><tr><th>Revision</th><th>Change</th></tr></thead><tbody></tbody></table></div>
+  <p class="note">Training data is synthetic and generated for this project. Component names come from open-source Android and mainline Linux; device identifiers are random strings, and any resemblance to a real part is coincidental. No vendor's proprietary logs were used.</p>
+</section>
+
+<style>
+.foot{margin-top:44px;border-top:4px solid var(--ink);padding-top:12px;display:flex;flex-wrap:wrap;gap:6px 28px;justify-content:space-between;font-size:13.5px;font-stretch:92%;color:var(--ink-2)}
+.foot a{color:var(--ink);font-weight:600}
+.foot span:first-child{color:var(--ink)}
+</style>
+<footer class="foot">
+  <span id="foot-by">Sluice, an independent portfolio project.</span>
+  <span id="foot-links"></span>
+  <span>Typefaces: Archivo and Martian Mono (SIL Open Font License). SQLite in the tab: sql.js (MIT).</span>
+</footer>
+
+</div>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

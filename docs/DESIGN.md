@@ -1,0 +1,263 @@
+# Design
+
+## 1. Problem
+
+A multimedia software team (camera, video codec, display, audio) produces and
+consumes large volumes of logs: logcat, kernel messages, and the fragments
+people paste into tickets. The questions asked of them are structured ("how
+many decoder-init failures with code -12 on 8K streams this week?") but the
+data is not. Today that gap is closed by grep, ad-hoc regexes and reading.
+
+Goal: a tool that turns one incident (a few log lines or a ticket sentence)
+into a typed record, cheaply enough to run on everything and reliably enough
+that downstream code can trust the shape of its output.
+
+## 2. Requirements
+
+| # | Requirement | Consequence |
+|---|---|---|
+| R1 | Logs are proprietary | Must run on-premises or on-device; no dependence on an external API for the common path |
+| R2 | Output feeds programs | Always schema-valid; no free-form text |
+| R3 | Codes, device names, sizes are open-ended | Must reproduce values it has never seen |
+| R4 | Wrong values are worse than missing values | A value that is not in the log must be impossible, not just unlikely |
+| R5 | New teams bring new event types | Extending must not mean retraining or redeploying the base |
+| R6 | Results must be auditable | Every reported number traceable to stored predictions |
+| R7 | Real logs are mostly other people's errors | Must be able to say "not an incident I know" instead of forcing a record |
+
+## 3. Options considered
+
+| Approach | R1 | R2 | R3 | R4 | R5 | Verdict |
+|---|---|---|---|---|---|---|
+| Regexes + n-gram classifier | yes | yes | partly | yes | manual | Built as the baseline. Strong until phrasing drifts. |
+| Template mining (Drain) | yes | no types | yes | yes | n/a | Gives templates and anonymous parameters, not typed fields. |
+| Token tagger (BIO) + classifier heads | yes | needs glue | yes | yes | new heads | Viable. Rejected: new labels need new output parameters. |
+| Hosted LLM per incident, JSON mode | **no** | mostly | yes | no | prompt edit | Best raw quality, fails R1 and R4, cost per line. Kept as fallback. |
+| Fine-tuned small LLM (100 M+) | yes | with constraint | yes | with constraint | LoRA | Right answer with a GPU and pretrained weights. Not available in the build environment (CPU only, no model hub access). |
+| **Small seq2seq with copy head + constrained decoding** | yes | by construction | by copying | by construction | LoRA | Chosen. |
+
+The chosen design is the smallest thing that satisfies R1 to R6; R7 is met by
+a probe on the same encoder (section 4). Its known
+weakness, no pretrained language knowledge, is measured (section 7) and
+covered by the cascade (section 8).
+
+## 4. Architecture
+
+```
+text ─► tokenizer ─► encoder (3 layers) ─► memory
+                                              │
+        ┌─────────────────────────────────────┤
+        ▼                                     ▼
+   decoder (2 layers) ─► vocabulary softmax   copy attention
+        │                        └─────┬──────────┘
+        │                         gate p_gen
+        ▼                              ▼
+   schema state machine ◄── P(token) = p_gen·P_vocab + (1−p_gen)·Σ attention on that token
+        │
+        ▼
+   record + per-field confidence + relevance  ◄── linear probe on mean- and max-pooled memory
+```
+
+* Width 128, 4 heads, feed-forward 512, pre-layer-norm, tanh-GELU, tied
+  input/output embeddings. 1,289,345 parameters.
+* **Tokenizer** (`tokenizer.py`). Pre-tokens are letter runs, digit runs or
+  single punctuation marks; BPE merges happen only inside a pre-token.
+  Whitespace is not part of any token: it is a one-bit "space before" feature
+  embedded alongside the token. Timestamps collapse to one `<ts>` token.
+  Result: a value has the same token sequence in every context, so copying
+  is exact, and the copy constraint can be checked on tokens.
+* **Target format**. `<sub> camera <sev> error <comp> … <eos>`: one special
+  token per field key, then the value's tokens. Keys appear in a fixed order.
+  Enum values are spelled with ordinary tokens, so a new event type needs no
+  new parameters.
+* **Copy head** (`model.py`). A dedicated single-head attention over encoder
+  states and a sigmoid gate; the final distribution adds copy mass onto the
+  vocabulary ids of the input tokens.
+* **Constraint** (`constrain.py`). A state machine over (current field,
+  position in an enum trie, set of input positions a copy span may be at).
+  Enum fields follow a token trie; the event trie is restricted to the
+  subsystem already emitted; copy fields may only extend a contiguous input
+  span. The decoder takes the argmax over allowed tokens. Confidence is the
+  product of the model's *unconstrained* probabilities for the emitted tokens,
+  so a step where the constraint overrules the model shows up as low
+  confidence.
+* **Relevance gate** (`gate.py`). The constrained decoder cannot decline: shown
+  `Vold: fsck failed`, it still emits a camera, codec or display event.
+  Confidence helps less than one would hope, because the decoder is often
+  confidently wrong on text from outside its world. The gate is a logistic
+  regression on the encoder memory, mean- and max-pooled over tokens (256
+  inputs, 257 parameters), fitted on incident lines against unrelated
+  warning and error lines with the model frozen. Its threshold keeps 95% of
+  validation incidents. Merging an adapter changes the encoder, so each
+  adapter ships its own probe.
+* **Whole-log mode** (`mine.py`). Lines at warning level or worse are found by
+  their logcat or kernel level, each is extracted on its own, and the gate
+  decides whether the record is reported.
+
+## 5. Data
+
+Synthetic, from `datagen.py`, because real multimedia logs cannot be published.
+24 event types (six per subsystem), four line formats (logcat threadtime,
+logcat brief, kernel, ticket), zero to four distractor lines. Numbers, codes
+and device names are sampled per incident; a third of component names are
+random strings.
+
+Splits (all stored in `artifacts/sluice.db`):
+
+| Split | Size | Role |
+|---|---|---|
+| train / val | 9000 / 600 | |
+| test_id | 900 | New values, seen phrasing |
+| test_final | 900 | **Final held-out test.** 36 templates, 9 component names and 4 device families written before the final model was trained. Scored once. |
+| test_fresh | 900 | Held-out development set B: 36 templates in plain wording |
+| test_ood | 900 | Held-out development set A: 36 templates of deliberately free paraphrase, one extra ticket layout |
+| test_noisy | 900 | Typos, shouting, two to four distractors (no typos or shouting in training) |
+| audio_* | 800 / 150 / 300 / 300 | A fourth subsystem, unseen by the base model |
+
+Invariant, enforced by a test: every copy-field value in a label is a
+contiguous token span of its input.
+
+## 6. Training and fine-tuning
+
+Base: AdamW (β 0.9/0.98, weight decay 0.01), peak LR 2e-3, 200 warm-up steps,
+cosine decay, batch 64, 5,000 steps, length-bucketed batches, token dropout
+(unprotected input tokens replaced by `<unk>` with p = 0.15 on 70% of the batch).
+27 minutes on two CPU cores.
+
+Adapters: LoRA with α = 2r on the chosen projections, base frozen, 400 steps
+at batch 32 on 800 audio incidents mixed 1:1 with replayed base incidents.
+Sweep: rank ∈ {1, 2, 4, 8, 16} on attention + FFN, rank ∈ {2, 8, 16} on attention
+q,v only, all-attention at rank 8, learning rate ∈ {1e-3, 5e-3, 2e-2}, label budget
+∈ {50, 100, 200, 400, 800}, and full fine-tuning with and without replay.
+
+## 7. Evaluation and what it showed
+
+Metrics: record exact match; micro-averaged field F1; schema validity;
+hallucination rate (a copy field not present in the input). All computed by
+SQL views (`schema.sql`) over stored predictions.
+
+Three iterations. The architecture never changed; each fix was to the training
+data, and each came from a query over stored predictions.
+
+**Iteration 1: templates only.** 98.7% in
+distribution, 18.8% on held-out phrasing (dev A).
+Event F1 on held-out templates was 39.3% and copy
+spans were truncated in unfamiliar sentences. Diagnosis: five templates per
+event, so the model memorised sentence shapes.
+
+**Iteration 2: fragment-composed messages.** Half of the training messages
+are composed from shuffled fragments (cue phrase, one phrase per field,
+fillers) built only from training-template wording (a test enforces this);
+context length varies from zero to four distractor lines; token dropout.
+Noisy went to 88.6%, dev A to
+33.8%. A second held-out set in plain wording
+(dev B) scored 56.0%, far behind the classical
+baseline's 81.1%. Diagnosis from the database: component names seen in
+training were copied correctly 99.7%
+of the time, held-out names 13.2%.
+Numbers were sampled, so the model learned to copy them; names came from a
+list of about seventeen, so it memorised them, and an unseen name also threw
+off the subsystem and event.
+
+**Iteration 3: sampled names.** A third of component names in training are
+random strings; device names are drawn fresh per incident; cue phrases
+sometimes lose a word. Because dev A and dev B had both been read, a final
+set was written before this model was trained and scored once.
+
+| | In distribution | Held-out, final | Dev B | Dev A | Noisy |
+|---|---:|---:|---:|---:|---:|
+| Sluice | 98.9% | 71.7% | 79.3% | 40.2% | 92.0% |
+| Classical baseline | 88.8% | 58.9% | 79.6% | 34.1% | 85.3% |
+
+**Ablation: the copy head.** The same data and schedule with a plain
+vocabulary softmax in place of the pointer-generator mixture
+(`--no-copy`) gives 55.2% in distribution and
+38.0% on the final held-out set, against
+98.9% and 71.7%. Both are decoded
+under the schema constraint, so the no-copy model's values are still forced to
+be input spans; what it loses is the ability to point, and it has to
+spell every code and identifier out of an 811-token vocabulary.
+One run each.
+
+**Uncertainty.** Percentile bootstrap over test incidents (`stats.py`): the
+final held-out score has a 95% interval of 68.8% to 74.6%; the paired
+difference to the baseline is +12.8 points (95% interval +10.0 to +15.6, p < 0.001) there and
+−0.2 points (95% interval −3.2 to +3.0, p = 0.94) on dev B, where the two systems are not distinguishable.
+The base model was trained once, so these intervals cover test sampling only.
+For fine-tuning, the main settings were run with three seeds: rank 8 gives
+92.1% on audio (range 91.0% to 93.3%),
+rank 16 94.8%, full fine-tuning
+95.0%.
+
+**Relevance gate.** Scored on 600 incident lines against 600 unrelated
+warning and error lines, none of whose templates or component names were
+used to fit it:
+
+| | Seen wording | Held-out wording |
+|---|---:|---:|
+| AUROC, probe | 0.9822 | 0.9387 |
+| AUROC, decoder confidence | 0.928 | 0.7776 |
+| Incidents kept at the threshold | 96.3% | 85.3% |
+| Unrelated lines rejected | 81.3% | 81.3% |
+
+End to end on generated 400-line logs with held-out wording: precision
+90.3%, recall 91.8%, and 71.6%
+of labelled incidents returned with every field right. Two caveats. The
+pooling (mean and max rather than mean alone) was chosen on the held-out lines,
+so the held-out column is slightly optimistic. And with the audio adapter
+merged the held-out AUROC drops to 0.8022:
+adapting the encoder to a new subsystem makes "not mine" harder to tell.
+
+**What remains.** Held-out templates that share little vocabulary with the
+event's training messages are still misclassified (per-template table in
+RESULTS.md); dev A, which is built from such templates, is where both systems
+are weakest. That is the expected limit of a model with no pretraining, and
+the reason for section 8.
+
+**Protocol.** Held-out sets become development sets the moment their failures
+are read. Dev A and dev B are reported as such. The final set's templates,
+component names and device families were committed before the final model
+existed; `RESULTS.md` reports the mean vocabulary overlap of each set with
+training as a check that the final set was not written to be easier than dev
+B. All three sets have the same author, which a real deployment would fix
+with logs from a source the author has not seen.
+
+## 8. Cascade
+
+`llm.py` implements: answer locally when confidence ≥ τ and the record
+validates; otherwise send the text and the schema to a general LLM. τ is
+chosen from the risk-coverage curve (RESULTS.md): it states, for each share of
+traffic kept local, the accuracy on that share.
+
+## 9. Deployment
+
+One exported file, `web/model.json` (int8 matrices, float32 vectors, the
+tokenizer, the schema and the gate), is read by two runtimes besides PyTorch:
+
+* **Browser**: `web/engine.js` re-implements tokenizer, forward pass (with a
+  decoder key/value cache), copy head, constraint and gate in plain JavaScript.
+  `tests/js_parity.mjs` requires identical token ids to PyTorch on a fixture
+  set and the same relevance scores as the NumPy runtime.
+* **Server and CLI**: `runtime_np.py` does the same in NumPy, and
+  `tests/test_runtime_np.py` holds it to PyTorch's token ids. FastAPI
+  (`api.py`) and one `Extractor` are shared by REST, MCP, LangChain and the
+  CLI. Serving therefore needs numpy, fastapi and uvicorn, not PyTorch: it
+  starts in about a second and fits a free 512 MB instance with room to spare.
+* **Hosting**: the site is static files on GitHub Pages, so it loads at once
+  and never sleeps; the API is a free Render web service that does. The page
+  works without the API and shows it as a live comparison when it answers
+  (`docs/DEPLOY.md`).
+* **Adapters** ship as low-rank factors and are merged at load.
+
+## 10. What I would do next
+
+1. Replace the generator with real logs: LLM-labelled, human-spot-checked,
+   then fine-tune. The pipeline, database and evaluation stay as they are.
+2. Start from a pretrained small encoder or LLM when a GPU and model hub are
+   available; keep the copy constraint.
+3. Benchmark the cascade end to end with a real LLM.
+4. Whole-log mode reads one line at a time. Group neighbouring lines of the
+   same process into one input so multi-line incidents keep their context.
+5. Fit the relevance gate on real "other component" lines; thirty synthetic
+   kinds are a start, and a calibrated reject option trained jointly with the
+   decoder is the principled version.
+6. Several seeds for the base model itself, not only for the adapters.

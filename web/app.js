@@ -1,0 +1,976 @@
+// Page logic for the Sluice datasheet.  No framework and no third-party requests: the model runs through engine.js,
+// figures through charts.js, and the evaluation database through sql.js (SQLite compiled to JavaScript, in vendor/).
+// config.js may name a Sluice API; the page works without one and uses it for comparison when it answers.
+import { Engine, candidates } from "./engine.js";
+import { figure, groupedBars, dumbbell, lines, scatter, histPair, pct, C } from "./charts.js";
+
+const $ = (id) => document.getElementById(id);
+const J = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); });
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+const FIELD_SPLIT = "test_final";
+const KEYS = ["sub", "sev", "comp", "evt", "code", "dev", "codec", "res", "fps", "ms", "n"];
+const COPY = new Set(["comp", "code", "dev", "codec", "res", "fps", "ms", "n"]);
+const CFG = window.SLUICE_CONFIG || {};
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const API = (CFG.api || "").trim().replace(/\/+$/, "") || (LOCAL ? location.origin : "");  // a local uvicorn serves both site and API
+const st = { base: null, audio: null, examples: [], exIdx: 0, last: null, db: null, apiUp: false, file: null, mined: null, mining: false, abort: false };
+const post = (path, body) => fetch(API + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+  .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`); return r.json(); });
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ------------------------------------------------------------------ board decoration
+function drawTraces() {
+  const cv = $("traces"), box = cv.parentElement.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.width = box.width * dpr; cv.height = box.height * dpr;
+  const g = cv.getContext("2d");
+  g.scale(dpr, dpr);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  g.lineWidth = 1.5; g.strokeStyle = "rgba(60,150,120,.28)"; g.fillStyle = "rgba(60,150,120,.38)";
+  for (let i = 0; i < 46; i++) {
+    let x = rnd() * box.width, y = rnd() * box.height;
+    g.beginPath(); g.moveTo(x, y);
+    for (let k = 0; k < 4; k++) {
+      const len = 30 + rnd() * 120, dir = Math.floor(rnd() * 8) * (Math.PI / 4);
+      x += Math.cos(dir) * len; y += Math.sin(dir) * len; g.lineTo(x, y);
+    }
+    g.stroke();
+    g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
+  }
+}
+
+// ------------------------------------------------------------------ evaluation board
+const engine = () => ($("sw-adapter").checked && st.audio ? st.audio : st.base);
+
+function led(state, label) { $("led").dataset.s = state; $("led-t").textContent = label; }
+
+function fieldSpans(res) {
+  // For each copy field: the source token positions its value was lifted from.
+  const out = {}, src = res.src.ids;
+  let i = 0;
+  while (i < res.steps.length) {
+    const s = res.steps[i];
+    if (s.kind !== "key") { i++; continue; }
+    const vals = [];
+    let j = i + 1;
+    while (j < res.steps.length && res.steps[j].kind === "value") vals.push(res.steps[j++]);
+    if (COPY.has(s.field) && vals.length) {
+      let anchor = 0;
+      vals[0].copy.forEach((w, p) => { if (w > vals[0].copy[anchor]) anchor = p; });
+      const ids = vals.map((v) => v.id), hits = [];
+      for (let p = 0; p + ids.length <= src.length; p++) if (ids.every((t, k) => src[p + k] === t)) hits.push(p);
+      if (hits.length) {
+        const best = hits.reduce((b, p) => (Math.abs(p - anchor) < Math.abs(b - anchor) ? p : b), hits[0]);
+        out[s.field] = Array.from({ length: ids.length }, (_, k) => best + k);
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+
+function renderSource(res, text, spans) {
+  const host = $("srcview");
+  host.replaceChildren();
+  host.style.whiteSpace = "pre-wrap";
+  host.style.overflowWrap = "anywhere";
+  const owner = new Map();
+  for (const [f, ps] of Object.entries(spans)) ps.forEach((p) => owner.set(p, f));
+  let prev = 0;
+  res.src.spans.forEach(([a, b], i) => {
+    if (a > prev) host.append(text.slice(prev, a));
+    const s = el("span", "st", text.slice(a, b));
+    if (res.src.ids[i] === 4) s.classList.add("ts");
+    if (owner.has(i)) { s.classList.add("val"); s.dataset.f = owner.get(i); s.title = `copied into "${owner.get(i)}"`; }
+    s.dataset.i = i;
+    host.append(s);
+    prev = b;
+  });
+  if (prev < text.length) { const rest = el("span", "st ts", text.slice(prev)); host.append(rest); }
+}
+
+function highlightAttention(copy) {
+  document.querySelectorAll("#srcview .st[data-i]").forEach((s) => {
+    const w = copy ? copy[+s.dataset.i] : 0;
+    s.style.boxShadow = w > 0.02 ? `inset 0 -3px 0 rgba(230,184,64,${Math.min(1, 0.25 + w)})` : "";
+  });
+}
+
+function renderDecode(res, eng) {
+  const host = $("outview");
+  host.replaceChildren();
+  res.steps.forEach((s, i) => {
+    const t = el("span", "ot " + (s.kind === "key" ? "key" : s.kind === "eos" ? "eos" : ""));
+    if (s.overridden) t.classList.add("ovr");
+    t.append(el("span", "", s.kind === "key" ? s.field : s.kind === "eos" ? "end" : s.str));
+    const bar = el("i");
+    if (s.kind === "value") bar.style.setProperty("--c", `${Math.round((1 - s.gate) * 100)}%`); else bar.style.visibility = "hidden";
+    t.append(bar);
+    if (!reduced) { t.style.opacity = 0; t.style.transition = "opacity .18s"; setTimeout(() => (t.style.opacity = 1), 18 * i); }
+    t.tabIndex = 0;
+    const show = () => {
+      highlightAttention(s.copy);
+      const tip = $("tip");
+      tip.replaceChildren();
+      const what = s.kind === "key" ? `opens field ${s.field}` : s.kind === "eos" ? "ends the record" : `"${s.str}" in ${s.field}`;
+      tip.append(el("b", "", `Step ${i + 1}: `), `${what}. Probability ${(s.p * 100).toFixed(1)}%. `);
+      if (s.kind === "value") tip.append(`${Math.round((1 - s.gate) * 100)}% of that came through the copy head (the gold underlines above show where it looked). `);
+      if ($("sw-constrain").checked) tip.append(`The schema allowed ${s.nAllowed} of ${eng.config.vocab} tokens here. `);
+      if (s.overridden) tip.append(el("b", "", `The model's first choice was "${s.topStr}" (${(s.topP * 100).toFixed(0)}%); the constraint rejected it.`));
+    };
+    t.addEventListener("pointerenter", show);
+    t.addEventListener("focus", show);
+    t.addEventListener("pointerleave", () => highlightAttention(null));
+    host.append(t);
+  });
+}
+
+function renderRecord(res, spans) {
+  const host = $("rec");
+  host.replaceChildren();
+  const bad = new Set(res.problems.map((p) => (p.match(/^(\w+)=/) || p.match(/field "(\w+)"/) || [])[1]).filter(Boolean));
+  for (const k of KEYS) {
+    if (!(k in res.record)) continue;
+    const row = el("div", "frow");
+    row.append(el("span", "k", k));
+    const v = el("span", "v" + (COPY.has(k) ? " copy" : "") + (bad.has(k) ? " bad" : ""), res.record[k] || "(empty)");
+    row.append(v);
+    const c = el("span", "c"), ci = el("i");
+    ci.style.width = `${Math.round((res.fieldConf[k] ?? 0) * 100)}%`;
+    c.title = `confidence ${((res.fieldConf[k] ?? 0) * 100).toFixed(1)}%`;
+    c.append(ci);
+    row.append(c);
+    row.addEventListener("pointerenter", () => document.querySelectorAll(`#srcview .st`).forEach((s) => (s.style.outline = s.dataset.f === k ? "2px solid #fff" : "")));
+    row.addEventListener("pointerleave", () => document.querySelectorAll(`#srcview .st`).forEach((s) => (s.style.outline = "")));
+    host.append(row);
+  }
+  if (!host.children.length) host.append(el("div", "frow", "No record."));
+}
+
+function run() {
+  const eng = engine();
+  if (!eng) return;
+  const text = $("log").value, constrained = $("sw-constrain").checked;
+  if (!text.trim()) { $("status").textContent = "Paste a log line first."; return; }
+  const res = eng.extract(text, { constrained });
+  const spans = fieldSpans(res);
+  st.last = { res, text, eng };
+  renderRecord(res, spans);
+  renderSource(res, text, spans);
+  renderDecode(res, eng);
+  const known = st.examples.find((e) => e.text === text);
+  const msg = $("status");
+  msg.replaceChildren();
+  if (res.problems.length) {
+    led("bad", "Invalid");
+    msg.append(`Not a valid record: ${res.problems.join("; ")}.`);
+  } else {
+    led("ok", "Valid");
+    msg.append("Valid record. Every copied value occurs in the input. ");
+  }
+  const thr = eng.gate?.threshold;
+  if (!known && res.relevance != null && res.relevance < thr) msg.append(`The relevance gate scores this input ${res.relevance.toFixed(2)}, under its threshold of ${thr.toFixed(2)}: it does not look like an incident from a subsystem this model knows, and whole-log mode would set it aside.`);
+  if (known) {
+    const diff = KEYS.filter((k) => (known.label[k] ?? null) !== (res.record[k] ?? null));
+    if (!diff.length) msg.append("Matches the label for this test incident.");
+    else msg.append(`Differs from the label in ${diff.map((k) => `${k} (label: ${known.label[k] ?? "absent"})`).join(", ")}.`);
+    if (known.subsystem === "audio" && !$("sw-adapter").checked) msg.append(" This is an audio incident and the base model has never seen audio: flip the audio adapter switch.");
+  }
+  const ov = res.steps.filter((s) => s.overridden).length;
+  $("meter").textContent = `${res.src.ids.length} tokens in, ${res.steps.length} out; encode ${res.ms.encode.toFixed(0)} ms, decode ${res.ms.decode.toFixed(0)} ms; confidence ${(res.conf * 100).toFixed(0)}%` + (res.relevance != null ? `, relevance ${res.relevance.toFixed(2)}` : "") + (constrained && ov ? `; the constraint stepped in ${ov} time${ov === 1 ? "" : "s"}` : "");
+}
+
+function setExample(i) {
+  st.exIdx = i;
+  $("log").value = st.examples[i].text;
+  document.querySelectorAll("#examples button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.i === i)));
+  run();
+}
+
+function setupBoard() {
+  const host = $("examples"), names = { test_final: "Held-out", test_ood: "Held-out", test_noisy: "Noisy", audio_test_ood: "Audio" };
+  const fmt = { threadtime: "logcat", brief: "logcat brief", kernel: "kernel", ticket: "ticket" };
+  let lastGroup = "";
+  const picks = [];
+  for (const [split, max] of [["test_final", 4], ["test_ood", 1], ["test_noisy", 1], ["audio_test_ood", 2]]) {
+    const seen = new Set();
+    st.examples.forEach((e, i) => {
+      const key = split === "test_final" ? e.subsystem + e.format : e.format;
+      if (e.split !== split || seen.has(key) || seen.size >= max) return;
+      seen.add(key); picks.push(i);
+    });
+  }
+  for (const i of picks) {
+    const e = st.examples[i];
+    if (names[e.split] !== lastGroup) { lastGroup = names[e.split]; host.append(el("span", "grp", lastGroup)); }
+    const b = el("button", "", `${e.subsystem}, ${fmt[e.format]}`);
+    b.type = "button"; b.dataset.i = i; b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", () => setExample(i));
+    host.append(b);
+  }
+  $("run").addEventListener("click", run);
+  $("shuffle").addEventListener("click", () => setExample((st.exIdx + 1) % st.examples.length));
+  $("sw-constrain").addEventListener("change", run);
+  $("sw-adapter").addEventListener("change", () => { $("sw-adapter2").checked = $("sw-adapter").checked; run(); });
+  $("sw-adapter2").addEventListener("change", () => { $("sw-adapter").checked = $("sw-adapter2").checked; run(); });
+  $("log").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") run(); });
+  $("copy").addEventListener("click", async () => {
+    if (!st.last) return;
+    try { await navigator.clipboard.writeText(JSON.stringify(st.last.res.record, null, 2)); $("copy").textContent = "Copied"; }
+    catch { $("copy").textContent = "Copy blocked"; }
+    setTimeout(() => ($("copy").textContent = "Copy JSON"), 1400);
+  });
+  if (!$("log").value) setExample(picks[0] ?? 0); else run();
+}
+
+// ------------------------------------------------------------------ whole-log mode
+const MAX_FILE = 4e6, MAX_CAND = 5000, SHOWN = 600;
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const nfmt = (n) => n.toLocaleString("en-US");
+
+function setMode(mode) {
+  for (const m of ["one", "file"]) { $("mode-" + m).setAttribute("aria-selected", String(m === mode)); $("pane-" + m).hidden = m !== mode; }
+  drawTraces();
+}
+
+function setFile(name, text, truth = null) {
+  st.file = { name, text, truth };
+  st.mined = null;
+  $("flog").value = text.length > 3e5 ? text.slice(0, 3e5) : text;
+  const n = text.split(/\r?\n/).length;
+  $("fmeter").textContent = `${name}: ${nfmt(n)} lines` + (text.length > 3e5 ? " (the box shows the first 300 kB; the whole file will be read)" : "") + ".";
+  stats(n, candidates(text).length, 0, 0);
+}
+
+function stats(lines, cand, inc, rej) {
+  $("s-lines").textContent = nfmt(lines); $("s-cand").textContent = nfmt(cand); $("s-inc").textContent = nfmt(inc); $("s-rej").textContent = nfmt(rej);
+}
+
+async function readFile(f) {
+  if (!f) return;
+  if (f.size > MAX_FILE) { $("fmeter").textContent = `${f.name} is ${(f.size / 1e6).toFixed(1)} MB; this page reads files up to ${MAX_FILE / 1e6} MB. The command-line tool has no limit: python -m sluice.cli mine ${f.name}`; return; }
+  setFile(f.name, await f.text());
+}
+
+// A small pool of module workers, each with its own copy of the engine.  Resolves to null where workers
+// are not available (the caller then reads the log on the main thread, a few lines per frame).
+let poolP = null;
+function getPool() {
+  if (poolP) return poolP;
+  poolP = new Promise((resolve) => {
+    const n = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)), ws = [];
+    let ready = 0, over = false;
+    const fail = () => { if (over) return; over = true; ws.forEach((w) => w.terminate()); resolve(null); };
+    const timer = setTimeout(fail, 10000);
+    try {
+      for (let i = 0; i < n; i++) {
+        const w = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+        w.onerror = fail;
+        w.onmessage = (e) => {
+          if (e.data.type === "error") fail();
+          else if (e.data.type === "ready" && ++ready === n && !over) { over = true; clearTimeout(timer); resolve(ws); }
+        };
+        w.postMessage({ type: "init", model: new URL("./model.json", import.meta.url).href, adapter: st.audio ? new URL("./adapter-audio.json", import.meta.url).href : null });
+        ws.push(w);
+      }
+    } catch { fail(); }
+  });
+  return poolP;
+}
+
+// Hands the candidate lines to the pool four at a time; results land in line order.
+function minePool(ws, cands, useAudio, onProgress) {
+  return new Promise((resolve, reject) => {
+    const out = new Array(cands.length);
+    let next = 0, done = 0, live = 0;
+    const feed = (w) => {
+      if (st.abort || next >= cands.length) { if (!live) resolve(out); return; }
+      const a = next, b = Math.min(cands.length, a + 4);
+      next = b; live++;
+      w.onmessage = (e) => {
+        if (e.data.type === "error") { reject(new Error(e.data.message)); return; }
+        live--;
+        e.data.out.forEach((r, k) => (out[a + k] = r));
+        done += b - a;
+        onProgress(done, a, e.data.out);
+        feed(w);
+      };
+      w.postMessage({ type: "lines", audio: useAudio, lines: cands.slice(a, b).map((c) => c.text) });
+    };
+    ws.forEach(feed);
+  });
+}
+
+async function mineLog() {
+  if (st.mining) { st.abort = true; return; }
+  const text = st.file ? st.file.text : $("flog").value;
+  if (!text.trim()) { $("fmeter").textContent = "Load the sample log, choose a file or paste some log lines first."; return; }
+  const useAudio = $("sw-adapter2").checked && !!st.audio, eng = useAudio ? st.audio : st.base;
+  const where = st.apiUp ? $("mine-where").value : "browser", thr = eng.gate ? eng.gate.threshold : null;
+  const all = candidates(text), cands = all.slice(0, MAX_CAND), nLines = text.split(/\r?\n/).length, rows = [], t0 = performance.now();
+  st.mining = true; st.abort = false;
+  $("mine").textContent = "Stop"; led("busy", "Reading");
+  $("prog").style.width = "0%";
+  let inc = 0, pool = null, capped = false;
+  try {
+    if (where === "server") {
+      $("fmeter").textContent = `Sending ${nfmt(nLines)} lines to ${API} …`;
+      const r = await post("/mine", { text, adapter: useAudio ? "audio" : null });
+      for (const x of r.rows) rows.push({ line: x.line, text: x.text, record: x.record, confidence: x.confidence, relevance: x.relevance, incident: x.incident });
+      inc = r.incidents; capped = !!r.truncated;
+    } else if ((pool = await getPool())) {
+      const keepOf = (r) => thr == null || r.relevance == null || r.relevance >= thr;
+      const out = await minePool(pool, cands, useAudio, (done, at, part) => {
+        inc += part.filter(keepOf).length;
+        $("prog").style.width = `${(100 * done) / cands.length}%`;
+        stats(nLines, all.length, inc, done - inc);
+        $("fmeter").textContent = `Reading line ${nfmt(cands[Math.min(cands.length - 1, at + part.length - 1)].line)} of ${nfmt(nLines)} …`;
+      });
+      out.forEach((r, i) => { if (r) rows.push({ line: cands[i].line, text: cands[i].text, record: r.record, confidence: r.conf, relevance: r.relevance, incident: keepOf(r) }); });
+    } else {
+      let paint = performance.now();
+      for (let i = 0; i < cands.length && !st.abort; i++) {
+        const c = cands[i], r = eng.extract(c.text), keep = thr == null || r.relevance == null || r.relevance >= thr;
+        rows.push({ line: c.line, text: c.text, record: r.record, confidence: r.conf, relevance: r.relevance, incident: keep });
+        inc += keep;
+        if (performance.now() - paint > 80 || i === cands.length - 1) {
+          $("prog").style.width = `${(100 * (i + 1)) / cands.length}%`;
+          stats(nLines, all.length, inc, rows.length - inc);
+          $("fmeter").textContent = `Reading line ${nfmt(c.line)} of ${nfmt(nLines)} …`;
+          await tick(); paint = performance.now();
+        }
+      }
+    }
+    const ms = performance.now() - t0;
+    inc = rows.filter((r) => r.incident).length;
+    st.mined = { name: st.file?.name || "pasted text", lines: nLines, candidates: all.length, rows, threshold: thr, ms, where, threads: pool ? pool.length : 0, adapter: useAudio ? "audio" : null, truth: st.file?.truth || null,
+      partial: st.abort || capped || (where !== "server" && all.length > cands.length) };
+    $("prog").style.width = "100%";
+    stats(nLines, all.length, inc, rows.length - inc);
+    renderFound();
+    led("ok", "Done");
+  } catch (e) {
+    $("fmeter").textContent = `Could not read the log: ${e.message}`;
+    led("bad", "Error");
+  }
+  st.mining = false;
+  $("mine").textContent = "Find incidents";
+}
+
+// Compare a mined row with the sample log's labels: "match" | "differs" | "false alarm" | "missed" | null
+function verdict(row, gold) {
+  const g = gold.get(row.line);
+  if (row.incident) return !g ? "false alarm" : KEYS.every((k) => (g[k] ?? null) === (row.record[k] ?? null)) ? "match" : "differs";
+  return g ? "missed" : null;
+}
+
+function renderFound() {
+  const m = st.mined, host = $("found");
+  if (!m) return;
+  const gold = m.truth ? new Map(m.truth.map((t) => [t.line, t.record])) : null;
+  const showRej = $("show-rej").checked, rows = m.rows.filter((r) => showRej || r.incident);
+  host.replaceChildren();
+  const inc = m.rows.filter((r) => r.incident), per = m.rows.length ? m.ms / m.rows.length : 0;
+  // summary line
+  const top = Object.entries(inc.reduce((a, r) => ((a[r.record.evt] = (a[r.record.evt] || 0) + 1), a), {})).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([e, n]) => `${e} ×${n}`);
+  let msg = `${m.name}: ${nfmt(inc.length)} incident${inc.length === 1 ? "" : "s"} in ${(m.ms / 1000).toFixed(1)} s` + (m.where === "server" ? " on the API server" : `, ${per.toFixed(0)} ms per examined line in this tab` + (m.threads > 1 ? ` on ${m.threads} worker threads` : "")) + ".";
+  if (top.length) msg += ` Most frequent: ${top.join(", ")}.`;
+  if (m.partial) msg += st.abort ? " Stopped early; the table covers the lines read so far." : ` Only the first ${nfmt(m.rows.length)} of ${nfmt(m.candidates)} warning-or-worse lines were examined` + (m.where === "server" ? " (the API's limit per request)." : ".");
+  if (gold) {
+    const v = m.rows.map((r) => verdict(r, gold)), c = (x) => v.filter((y) => y === x).length, found = c("match") + c("differs");
+    msg += ` Against this file's ${gold.size} labelled incidents: ${found} found, ${c("match")} with every field right, ${c("missed")} missed, ${c("false alarm")} false alarm${c("false alarm") === 1 ? "" : "s"}.`;
+  }
+  $("fmeter").textContent = msg;
+  $("dl-csv").disabled = $("dl-json").disabled = !m.rows.length;
+  if (!rows.length) { host.append(el("p", "empty", m.rows.length ? "No line cleared the relevance threshold. Tick “Show lines set aside” to see what was examined." : "This text has no lines at warning level or worse in a format the reader knows (logcat threadtime, logcat brief, or kernel with a <level> prefix).")); return; }
+  const t = el("table"), hr = t.createTHead().insertRow();
+  const cols = [["Line", "r"], ...(gold ? [["Label check", ""]] : []), ["Severity", ""], ["Subsystem", ""], ["Event", ""], ["Component", ""], ["Code", ""], ["Device", ""], ["Other values", ""], ["Relevance", "r"], ["Confidence", "r"]];
+  for (const [h, cls] of cols) { const th = el("th", cls, h); th.scope = "col"; hr.append(th); }
+  const tb = t.createTBody();
+  for (const r of rows.slice(0, SHOWN)) {
+    const tr = tb.insertRow(), rec = r.record, td = (txt, cls) => { const c = tr.insertCell(); if (cls) c.className = cls; c.textContent = txt ?? ""; return c; };
+    if (!r.incident) tr.className = "rej";
+    tr.tabIndex = 0; tr.title = r.text;
+    td(r.line, "r");
+    if (gold) { const v = verdict(r, gold), c = tr.insertCell(); if (v) c.append(el("span", "mark " + (v === "match" ? "ok" : "miss"), v)); }
+    const sv = td(""); sv.append(el("i", "sev " + (rec.sev || "")), rec.sev || "");
+    td(rec.sub); td(rec.evt); td(rec.comp, "c"); td(rec.code, "c"); td(rec.dev, "c");
+    td(["codec", "res", "fps", "ms", "n"].filter((k) => rec[k] != null).map((k) => `${k}=${rec[k]}`).join(" "), "c");
+    td(r.relevance == null ? "" : r.relevance.toFixed(2), "r"); td(pct(r.confidence, 0), "r");
+    const open = () => { setMode("one"); $("log").value = r.text; $("sw-adapter").checked = $("sw-adapter2").checked; document.querySelectorAll("#examples button").forEach((b) => b.setAttribute("aria-pressed", "false")); run(); $("board").scrollIntoView({ block: "start" }); };
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+  }
+  host.append(t);
+  if (rows.length > SHOWN) host.append(el("p", "empty", `${nfmt(rows.length - SHOWN)} more rows are in the download.`));
+}
+
+function download(name, type, body) {
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+function setupFileMode() {
+  $("mode-one").addEventListener("click", () => setMode("one"));
+  $("mode-file").addEventListener("click", () => setMode("file"));
+  for (const id of ["mode-one", "mode-file"]) $(id).addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const o = id === "mode-one" ? "mode-file" : "mode-one"; $(o).focus(); $(o).click(); } });
+  const box = $("flog");
+  box.addEventListener("input", () => { st.file = { name: "pasted text", text: box.value, truth: null }; st.mined = null; stats(box.value ? box.value.split(/\r?\n/).length : 0, candidates(box.value).length, 0, 0); });
+  box.addEventListener("dragover", (e) => { e.preventDefault(); box.classList.add("over"); });
+  box.addEventListener("dragleave", () => box.classList.remove("over"));
+  box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("over"); readFile(e.dataTransfer.files[0]); });
+  $("pick").addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", () => { readFile($("file").files[0]); $("file").value = ""; });
+  $("sample").addEventListener("click", async () => {
+    try { const d = await J("data/sample_log.json"); setFile(d.name, d.text, d.truth); mineLog(); }
+    catch (e) { $("fmeter").textContent = `Could not load the sample log: ${e.message}`; }
+  });
+  $("mine").addEventListener("click", mineLog);
+  $("show-rej").addEventListener("change", renderFound);
+  const csvCell = (v) => { const x = v == null ? "" : String(v); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  $("dl-csv").addEventListener("click", () => {
+    const m = st.mined; if (!m) return;
+    const head = ["line", "incident", "relevance", "confidence", ...KEYS, "text"];
+    const body = m.rows.map((r) => [r.line, +r.incident, r.relevance == null ? "" : r.relevance.toFixed(4), r.confidence.toFixed(4), ...KEYS.map((k) => r.record[k]), r.text].map(csvCell).join(","));
+    download("sluice-incidents.csv", "text/csv", [head.join(","), ...body].join("\n") + "\n");
+  });
+  $("dl-json").addEventListener("click", () => {
+    const m = st.mined; if (!m) return;
+    download("sluice-incidents.json", "application/json", JSON.stringify({ file: m.name, lines: m.lines, examined: m.rows.length, threshold: m.threshold, adapter: m.adapter, rows: m.rows }, null, 1));
+  });
+}
+
+function measureLatency() {
+  const texts = st.examples.filter((e) => e.split !== "audio_test_ood").slice(0, 8).map((e) => e.text), ts = [];
+  for (let k = 0; k < 3; k++) for (const t of texts) ts.push(st.base.extract(t).ms.total);
+  ts.sort((a, b) => a - b);
+  st.latency = ts[ts.length >> 1];
+  $("f-lat").textContent = `${st.latency.toFixed(0)} ms per incident`;
+  const cell = $("lat-live");
+  if (cell) cell.textContent = `${st.latency.toFixed(0)} ms`;
+}
+
+// ------------------------------------------------------------------ data-driven sections
+const RUN_NAMES = {
+  base: "Sluice", baseline: "Classical baseline (TF-IDF classifier + regular expressions)", "base-unconstrained": "Sluice, schema constraint off",
+  nocopy: "No copy head", "nocopy-unconstrained": "No copy head, constraint off", "base-int8": "Sluice, int8 weights (what this page runs)",
+};
+const SPLITS = [["test_id", "In distribution"], ["test_final", "Held-out, final"], ["test_fresh", "Held-out, dev B"], ["test_ood", "Held-out, dev A"], ["test_noisy", "Noisy"]];
+
+function indexSummary(S) {
+  const m = {};
+  for (const r of S.split_metrics) (m[r.run_id] ||= {})[r.split] = { ...r };
+  for (const r of S.micro_f1) if (m[r.run_id]?.[r.split]) m[r.run_id][r.split].f1 = r.f1;
+  return m;
+}
+
+function renderTables(S, M, runs, model) {
+  const b = M.base, set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+  const P = model.tensors, nParams = Object.values(P).reduce((a, t) => a + t.shape.reduce((x, y) => x * y, 1), 0);
+  set("m-params", (nParams / 1e6).toFixed(2) + " M"); set("f-params", (nParams / 1e6).toFixed(2) + " M");
+  const int8 = runs["base-int8"]?.metrics?.bytes_int8, fp32 = runs["base-int8"]?.metrics?.bytes_fp32;
+  if (int8) set("f-size", (int8 / 1e6).toFixed(2) + " MB");
+  set("f-id", pct(b.test_id.exact_match)); set("f-final", pct(b.test_final.exact_match)); set("f-noisy", pct(b.test_noisy.exact_match));
+  if (M.baseline) set("f-bl", ["test_id", "test_final", "test_noisy"].map((s) => pct(M.baseline[s].exact_match)).join(", "));
+  const all = SPLITS.map(([s]) => b[s]);
+  set("f-valid", pct(Math.min(...all.map((r) => r.valid_rate)), 0)); set("f-hall", pct(Math.max(...all.map((r) => r.hallucination_rate)), 0));
+  const lora = runs["lora-ff-r8"], loraSeeds = S.seeds?.["lora-ff-r8"];
+  if (lora) { set("f-lora", `${(lora.config.update_bytes_fp32 / 1e3).toFixed(0)} kB`); set("f-lora-acc", loraSeeds ? `${pct(loraSeeds.audio.mean)} (mean of ${loraSeeds.n} seeds)` : pct(lora.metrics.audio_test_id?.exact)); }
+  const G = S.gate?.base;
+  if (G) set("f-gate", G.held_out.probe_auroc.toFixed(2));
+  set("lim-src", model.config.max_src); set("lim-tgt", model.config.max_tgt - 1);
+
+  const tb = $("perftbl").tBodies[0];
+  for (const [rid, name] of Object.entries(RUN_NAMES)) {
+    if (!M[rid]) continue;
+    const g = tb.insertRow(); g.className = "grp"; const gc = g.insertCell(); gc.colSpan = 7; gc.textContent = name;
+    for (const [sp, label] of SPLITS) {
+      const r = M[rid][sp]; if (!r) continue;
+      const tr = tb.insertRow(); if (rid === "base") tr.className = "us";
+      tr.insertCell(); tr.insertCell().textContent = label;
+      const ci = S.stats?.[sp]?.[rid], iv = ci ? `${(100 * ci[1]).toFixed(1)} to ${(100 * ci[2]).toFixed(1)}` : "";
+      for (const v of [pct(r.exact_match), iv, pct(r.f1), pct(r.valid_rate), pct(r.hallucination_rate)]) { const c = tr.insertCell(); c.className = "r"; c.textContent = v; }
+    }
+  }
+  // paired comparison with the baseline
+  if (S.stats && M.baseline) {
+    const pv = (p) => (p < 0.001 ? "p < 0.001" : `p = ${p.toFixed(p < 0.1 ? 3 : 2)}`), pts = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(100 * v).toFixed(1)}`;
+    const parts = SPLITS.filter(([sp]) => S.stats[sp]).map(([sp, label]) => { const c = S.stats[sp].vs_baseline; return `${label[0].toLowerCase() + label.slice(1)} ${pts(c.diff)} points (${pts(c.diff_lo)} to ${pts(c.diff_hi)}, ${pv(c.p)})`; });
+    $("signote").textContent = `Sluice against the classical baseline, paired on the same incidents, with a 95% bootstrap interval for the difference and an exact McNemar test: ${parts.join("; ")}. Where the interval spans zero the two systems are not distinguishable on that set.`;
+  }
+  // whole-log mode
+  if (G) {
+    const gt = $("gatetbl").tBodies[0], gr = (a, x, y, c) => { const tr = gt.insertRow(); tr.insertCell().textContent = a; for (const v of [x, y]) { const d = tr.insertCell(); d.className = "r"; d.textContent = v; } tr.insertCell().textContent = c; };
+    const i = G.in_distribution, h = G.held_out, n = `${h.n_incidents} incident lines against ${h.n_unrelated} unrelated warning and error lines`;
+    gr("Area under ROC, relevance probe", i.probe_auroc.toFixed(3), h.probe_auroc.toFixed(3), n);
+    gr("Area under ROC, decoder confidence instead", i.confidence_auroc.toFixed(3), h.confidence_auroc.toFixed(3), "The alternative that needs no extra parameters");
+    gr("Incidents kept", pct(i.incidents_kept), pct(h.incidents_kept), `Threshold ${G.threshold.toFixed(2)}, set to keep 95% of validation incidents`);
+    gr("Unrelated lines rejected", pct(i.unrelated_rejected), pct(h.unrelated_rejected), "Same threshold; the unrelated lines are held-out in both columns");
+    gr("Unrelated lines rejected by a confidence threshold", pct(i.unrelated_rejected_by_confidence), pct(h.unrelated_rejected_by_confidence), "Confidence threshold chosen to keep the same share of incidents");
+    const mn = S.mining;
+    if (mn) {
+      const c = `${mn.files} generated logs of ${mn.lines / mn.files} lines, ${mn.labelled} labelled incidents in held-out wording among routine chatter and held-out unrelated errors`;
+      gr("Whole log: precision of reported incidents", "", pct(mn.precision), c);
+      gr("Whole log: labelled incidents found", "", pct(mn.recall), `${mn.true_positives} of ${mn.labelled}`);
+      gr("Whole log: records exactly right, of those found", "", pct(mn.exact_on_found), "All fields equal the label");
+      gr("Whole log: found and exactly right", "", pct(mn.end_to_end), "The end-to-end figure: detection and extraction both correct");
+    }
+    const A = S.gate.audio;
+    $("gatenote").textContent = "The probe's pooling (mean and max over tokens, not mean alone) was chosen by looking at the held-out lines, so its held-out figures are slightly optimistic. " +
+      (A ? `Merging the audio adapter changes the encoder, so the adapter ships its own probe: area under ROC ${A.in_distribution.probe_auroc.toFixed(3)} on seen wording and ${A.held_out.probe_auroc.toFixed(3)} on held-out wording, with ${pct(A.held_out.incidents_kept)} of held-out incidents kept. Adapting the encoder for a new subsystem makes "not mine" harder to tell.` : "");
+  }
+  // copy-head ablation, in section 7.2
+  if (M.nocopy && $("ablation")) {
+    const a = M.nocopy, u = M["nocopy-unconstrained"], bu = M["base-unconstrained"];
+    $("ablation").textContent = `Trained without the copy head (same data, same steps, a plain vocabulary softmax), the model reaches ${pct(a.test_id.exact_match)} in distribution and ${pct(a.test_final.exact_match)} on the final held-out set, against ${pct(b.test_id.exact_match)} and ${pct(b.test_final.exact_match)} with it` +
+      (u && bu ? `; with the schema constraint off it invents a value in ${pct(u.test_final.hallucination_rate)} of held-out records, against ${pct(bu.test_final.hallucination_rate)}.` : ".") + " One training run each; Figure 3 shows both validation curves.";
+  }
+  const sz = $("sizetbl").tBodies[0], row = (a, v, c, id) => { const tr = sz.insertRow(); tr.insertCell().textContent = a; const x = tr.insertCell(); x.className = "r"; x.textContent = v; if (id) x.id = id; tr.insertCell().textContent = c; };
+  const bm = runs.base.metrics, bc = runs.base.config;
+  row("Parameters", nParams.toLocaleString("en-US"), `${bc.enc_layers} encoder + ${bc.dec_layers} decoder layers, width ${bc.d}, ${bc.heads} heads, vocabulary ${bc.vocab}`);
+  if (fp32) row("Weights, float32", (fp32 / 1e6).toFixed(2) + " MB", "PyTorch checkpoint");
+  if (int8) row("Weights, int8", (int8 / 1e6).toFixed(2) + " MB", "Matrices rounded to 8 bits per tensor, vectors kept in float32; accuracy in section 5.2");
+  if (lora) row("Audio adapter", `${(lora.config.update_bytes_fp32 / 1e3).toFixed(0)} kB`, `${lora.config.trainable_params.toLocaleString("en-US")} trainable parameters, rank ${lora.config.r}, ${(100 * lora.config.trainable_params / lora.config.total_params).toFixed(1)}% of the model`);
+  if (bm.latency_single_ms) row("Latency, PyTorch", `${bm.latency_single_ms.p50} ms`, `Median of ${bm.latency_single_ms.n} single requests, ${bm.latency_single_ms.threads} CPU threads; 95th percentile ${bm.latency_single_ms.p95} ms`);
+  if (S.numpy_latency_ms) row("Latency, NumPy runtime", `${S.numpy_latency_ms.p50} ms`, `What the API and the command line run: int8 weights, key/value cache, ${S.numpy_latency_ms.n} single requests; 95th percentile ${S.numpy_latency_ms.p95} ms`);
+  row("Latency, this page", "measuring", "Median over 24 extractions in plain JavaScript on your device, one thread", "lat-live");
+  if (bm.train_seconds) row("Training time", `${(bm.train_seconds / 60).toFixed(0)} min`, `${bc.steps} steps, batch ${bc.bs}, on 2 CPU cores, no GPU`);
+  const nTest = ["test_id", "test_final", "test_fresh", "test_ood", "test_noisy"].reduce((a, k) => a + (S.counts[k] || 0), 0);
+  row("Labelled data", `${S.counts.train.toLocaleString("en-US")} / ${S.counts.val} / ${nTest.toLocaleString("en-US")}`, "Train / validation / test incidents for the three base subsystems; audio adds 800 / 150 / 600");
+
+  const ft = $("fieldtbl").tBodies[0], ex = { comp: "Camera3-Device", code: "-110, 0x8a40d817", dev: "imx766, DSI-1", codec: "hevc, H.264", res: "3840x2160", fps: "60", ms: "850", n: "17" };
+  for (const k of KEYS) {
+    const tr = ft.insertRow();
+    tr.insertCell().append(el("code", "", k));
+    tr.insertCell().append(el("span", "tag " + (COPY.has(k) ? "copy" : "enum"), COPY.has(k) ? "copy" : "enum"));
+    tr.insertCell().textContent = model.field_doc[k] + (["sub", "sev", "evt"].includes(k) ? " (required)" : "");
+    const c = tr.insertCell();
+    if (COPY.has(k)) c.append(el("code", "", ex[k]));
+    else if (k === "evt") c.textContent = `${model.schema.enums.evt.length} event types, six per subsystem, e.g. ` + model.schema.enums.evt.filter((_, i) => i % 6 === 0).join(", ");
+    else c.textContent = model.schema.enums[k].join(", ");
+  }
+}
+
+function renderIteration(S, M) {
+  const host = $("iter"), i1 = S.iteration1, i2 = S.iteration2, b = M.base, bl = M.baseline;
+  if (!i1 || !i2) return;
+  const held = (S.comp_by_name || []).find((r) => r.split === "test_final" && r.held_out_name === 1);
+  const paras = [
+    ["1. Templates only. ", `${pct(i1.test_id.exact)} in distribution, ${pct(i1.test_ood.exact)} on held-out phrasing (dev A). Event F1 on held-out templates was ${pct(i1.test_ood.evt_f1, 0)} and copied spans were cut short in unfamiliar sentences. With five templates per event the model had memorised sentence shapes.`],
+    ["2. Fragment-composed messages. ", `Half of the training messages became shuffled fragments (a cue phrase, one phrase per field, fillers) built only from training wording; inputs got zero to four unrelated lines; input tokens were randomly masked. Noisy input went from ${pct(i1.test_noisy.exact)} to ${pct(i2.test_noisy.exact)} and dev A from ${pct(i1.test_ood.exact)} to ${pct(i2.test_ood.exact)}. A second held-out set in plainer wording (dev B) scored ${pct(i2.test_fresh.exact)}, well behind the classical baseline's ${pct(i2.baseline.test_fresh)}. The database explained it: component names seen in training were copied correctly ${pct(i2.test_fresh.comp_acc_seen_names)} of the time, held-out names ${pct(i2.test_fresh.comp_acc_held_out_names)}. Numbers were sampled, so the model had learned to copy them. Names came from a list of about seventeen, so it had memorised them.`],
+    ["3. Sampled names. ", `A third of the component names in training are now random strings and device names are drawn fresh for every incident. Both held-out sets had been read by then, so a third was written before this model was trained and scored once: ${pct(b.test_final.exact_match)}` + (bl ? `, against ${pct(bl.test_final.exact_match)} for the classical baseline` : "") + `. ` + (held ? `Held-out component names are now copied correctly ${pct(held.comp_acc)} of the time. ` : "") + `Dev B is at ${pct(b.test_fresh.exact_match)} and dev A at ${pct(b.test_ood.exact_match)}.`],
+    ["What remains. ", `Same architecture throughout; every fix was to the training data. Templates that share little vocabulary with training are still misread (Figure 8). A model with no pretraining cannot know that two unrelated phrasings mean the same thing, which is the case for escalating low-confidence inputs to a large language model (Figure 7).`],
+  ];
+  for (const [h, t] of paras) { const p = el("p"); p.append(el("b", "", h), t); host.append(p); }
+}
+
+function renderFigures(S, M, runs, tlog) {
+  const host = $("figs");
+  let n = 0;
+  const present = (ids) => ids.filter((id) => M[id]);
+  // 1. exact match by test set
+  {
+    const ids = present(["base", "baseline", "base-unconstrained", "nocopy"]), names = { base: "Sluice", baseline: "Classical baseline", "base-unconstrained": "Constraint off", nocopy: "No copy head" };
+    const ci = (id, k) => SPLITS.map(([s]) => S.stats?.[s]?.[id]?.[k]);
+    const series = ids.map((id, i) => ({ name: names[id], color: [C.s1, C.s2, C.s3, C.s4][i], values: SPLITS.map(([s]) => M[id][s]?.exact_match), ...(S.stats && (id === "base" || id === "baseline") ? { lo: ci(id, 1), hi: ci(id, 2) } : {}) }));
+    figure(host, { num: ++n, title: "Exact match by test set", caption: "Share of incidents where every field of the record equals the label. 900 incidents per set. Whiskers on Sluice and the baseline: 95% bootstrap interval.", legend: series,
+      table: { head: ["System", ...SPLITS.map((s) => s[1])], rows: series.map((s) => [s.name, ...s.values.map((v) => pct(v))]) },
+      draw: (ctx) => groupedBars(ctx, { groups: SPLITS.map((s) => s[1]), series }) });
+  }
+  // 2. field F1 on held-out phrasing
+  {
+    const get = (rid) => Object.fromEntries(S.field_f1.filter((r) => r.run_id === rid && r.split === FIELD_SPLIT).map((r) => [r.field, r]));
+    const a = get("base"), b = get("baseline");
+    const rows = KEYS.map((k) => ({ label: k, a: a[k]?.f1, b: b[k]?.f1, n: a[k] ? a[k].tp + a[k].fn : 0 }));
+    const lo = Math.max(0, Math.floor(Math.min(...rows.flatMap((r) => [r.a ?? 1, r.b ?? 1])) * 10) / 10 - 0.1);
+    figure(host, { num: ++n, title: "Field F1 on the final held-out set", caption: "Per field, Sluice against the classical baseline. The baseline parses severity and component from the line header.", height: 300,
+      legend: [{ name: "Sluice", color: C.s1 }, { name: "Classical baseline", color: C.s2 }],
+      table: { head: ["Field", "Sluice", "Baseline", "Labelled"], rows: rows.map((r) => [r.label, pct(r.a), pct(r.b), r.n]) },
+      draw: (ctx) => dumbbell(ctx, { rows, a: { name: "Sluice", color: C.s1 }, b: { name: "Classical baseline", color: C.s2 }, lo }) });
+  }
+  // 3. training curve
+  {
+    const mk = (rid) => tlog.filter((r) => r.run_id === rid && r.val_exact != null).map((r) => ({ x: r.step, y: r.val_exact }));
+    const series = [{ name: mk("nocopy").length ? "With copy head" : "Sluice", short: mk("nocopy").length ? "copy head" : "Sluice", color: C.s1, points: mk("base") }];
+    if (mk("nocopy").length) series.push({ name: "No copy head", short: "no copy", color: C.s4, points: mk("nocopy") });
+    const ticks = series[0].points.filter((_, i, a) => i % Math.ceil(a.length / 5) === Math.ceil(a.length / 5) - 1).map((p) => p.x);
+    figure(host, { num: ++n, title: "Validation exact match during training", caption: "Checked every 250 steps on 200 validation incidents, constrained decoding.", legend: series,
+      table: { head: ["Step", ...series.map((s) => s.name)], rows: series[0].points.map((p, i) => [p.x, ...series.map((s) => pct(s.points[i]?.y))]) },
+      draw: (ctx) => lines(ctx, { series, xLabel: "Training step", xTicks: ticks, markers: false }) });
+  }
+  // repeated-seed runs (ids ending -s1, -s2) are folded into their configuration as a mean and a range
+  const lr = Object.values(runs).filter((r) => (r.kind === "lora" || r.kind === "full_ft") && r.metrics.audio_test_id && r.metrics.test_id && !/-s\d+$/.test(r.run_id));
+  const sd = (id, k) => S.seeds?.[id]?.[k];
+  if (lr.filter((r) => r.kind === "lora").length >= 6) {
+    const a = (r, sp) => r.metrics[sp]?.exact;
+    // 4. rank sweep
+    {
+      const pick = (targets) => lr.filter((r) => r.config.targets === targets && r.config.replay && r.config.n_audio === 800 && r.config.lr === 0.005 && r.kind === "lora")
+        .sort((x, y) => x.config.r - y.config.r).map((r) => { const m = sd(r.run_id, "audio"); return { x: r.config.trainable_params, y: m ? m.mean : a(r, "audio_test_id"), r: r.config.r, ood: sd(r.run_id, "audio_ood")?.mean ?? a(r, "audio_test_ood"), ...(m ? { lo: m.min, hi: m.max, k: S.seeds[r.run_id].n } : {}) }; });
+      const series = [{ name: "Adapters on attention and feed-forward", short: "attn+FF", color: C.s1, points: pick("attn_ff") }, { name: "Adapters on attention query and value only", short: "q,v", color: C.s2, points: pick("attn_qv") }];
+      const full = lr.find((r) => r.run_id === "full-ft"), fm = sd("full-ft", "audio"), fullY = full ? (fm ? fm.mean : a(full, "audio_test_id")) : null;
+      const allp = series.flatMap((s) => s.points), rng = (p) => (p.lo != null ? `${pct(p.lo)} to ${pct(p.hi)} (${p.k})` : "one run");
+      figure(host, { num: ++n, title: "New-subsystem accuracy against adapter size", caption: `Audio test set, exact match, ranks 1 to 16. Points with a bar are the mean and range of three seeds. Dashed line: fine-tuning all ${full ? full.config.total_params.toLocaleString("en-US") : ""} weights` + (fm ? ` (mean of ${S.seeds["full-ft"].n} seeds, ${pct(fm.min)} to ${pct(fm.max)}).` : "."), legend: [...series, { name: "Full fine-tuning", color: "#51605A", dash: true }],
+        table: { head: ["Placement", "Rank", "Trainable parameters", "Audio", "Range (runs)", "Audio, held-out phrasing"], rows: series.flatMap((s) => s.points.map((p) => [s.name, p.r, p.x.toLocaleString("en-US"), pct(p.y), rng(p), pct(p.ood)])).concat(full ? [["Full fine-tuning", "", full.config.trainable_params.toLocaleString("en-US"), pct(fullY), fm ? `${pct(fm.min)} to ${pct(fm.max)} (${S.seeds["full-ft"].n})` : "one run", pct(sd("full-ft", "audio_ood")?.mean ?? a(full, "audio_test_ood"))]] : []) },
+        draw: (ctx) => lines(ctx, { series, xLog: true, xLabel: "Trainable parameters (log scale)", xFmt: (v) => (v >= 1000 ? (v / 1000).toFixed(v < 10000 ? 1 : 0) + "k" : v),
+          xTicks: [...new Set(allp.map((p) => p.x))].filter((_, i) => i % 2 === 0), refs: full ? [{ y: fullY, name: "full" }] : [],
+          tipFmt: (x) => { const p = allp.find((q) => q.x === x); return `rank ${p.r}, ${x.toLocaleString("en-US")} parameters`; } }) });
+    }
+    // 5. label budget
+    {
+      const rs = lr.filter((r) => r.kind === "lora" && r.config.targets === "attn_ff" && r.config.r === 8 && r.config.replay && r.config.lr === 0.005).sort((x, y) => x.config.n_audio - y.config.n_audio);
+      const series = [{ name: "Audio test set", short: "audio", color: C.s1, points: rs.map((r) => ({ x: r.config.n_audio, y: a(r, "audio_test_id") })) },
+        { name: "Audio, held-out phrasing", short: "held-out", color: C.s2, points: rs.map((r) => ({ x: r.config.n_audio, y: a(r, "audio_test_ood") })) }];
+      figure(host, { num: ++n, title: "Labelled incidents needed to add a subsystem", caption: "Rank-8 adapter trained on 50 to 800 labelled audio incidents, each mixed with as many base incidents. One run per point.", legend: series,
+        table: { head: ["Labelled audio incidents", "Audio", "Audio, held-out phrasing"], rows: rs.map((r) => [r.config.n_audio, pct(a(r, "audio_test_id")), pct(a(r, "audio_test_ood"))]) },
+        draw: (ctx) => lines(ctx, { series, xLog: true, xLabel: "Labelled audio incidents (log scale)" }) });
+    }
+    // 6. forgetting
+    {
+      const ids = [["lora-ff-r8", "Adapter, with replay"], ["lora-ff-r8-noreplay", "Adapter, no replay"], ["full-ft", "Full fine-tune, with replay"], ["full-ft-noreplay", "Full fine-tune, no replay"]].filter(([id]) => lr.some((r) => r.run_id === id));
+      const series = ids.map(([id, name], i) => ({ name, color: [C.s1, C.s2, C.s3, C.s4][i], values: [a(runs[id], "audio_test_id"), a(runs[id], "test_id")] }));
+      figure(host, { num: ++n, title: "Learning audio without forgetting the rest", caption: `Exact match after adaptation, on the new subsystem and on the original three (${pct(M.base.test_id.exact_match)} before). Replay mixes base incidents into the adaptation data.`, legend: series,
+        table: { head: ["Method", "Audio (new)", "Camera, codec, display (original)"], rows: series.map((s) => [s.name, pct(s.values[0]), pct(s.values[1])]) },
+        draw: (ctx) => groupedBars(ctx, { groups: ["Audio (new)", "Original three subsystems"], series }) });
+    }
+  }
+  // 7. risk-coverage
+  if (S.risk_coverage) {
+    const cols = { test_id: C.s1, test_final: C.s2, test_ood: C.s3, test_noisy: C.s4 };
+    const series = SPLITS.filter(([sp]) => cols[sp]).map(([sp, name]) => ({ name, short: { test_id: "in-dist.", test_final: "final", test_ood: "dev A", test_noisy: "noisy" }[sp], color: cols[sp], points: S.risk_coverage[sp].map((p) => ({ x: p.coverage, y: p.accuracy, th: p.threshold })) }));
+    figure(host, { num: ++n, title: "Accuracy when low-confidence records are escalated", caption: "Records are ranked by the model's own confidence. Coverage is the share kept; accuracy is exact match among those. The rest would go to a larger model or a person.", legend: series,
+      table: { head: ["Coverage", ...series.map((s) => s.name), "Confidence threshold (held-out, final)"], rows: series[0].points.map((p, i) => [pct(p.x, 0), ...series.map((s) => pct(s.points[i].y)), series[1].points[i].th.toFixed(3)]) },
+      draw: (ctx) => lines(ctx, { series, xLabel: "Coverage: share of incidents answered locally", xFmt: (v) => pct(v, 0), xTicks: [0.2, 0.4, 0.6, 0.8, 1], markers: false, yLo: Math.max(0, Math.floor(Math.min(...series.flatMap((s) => s.points.map((p) => p.y))) * 10) / 10), tipFmt: (x) => `keep the most confident ${pct(x, 0)}` }) });
+  }
+  // 8. overlap scatter
+  if (S.ood_templates) {
+    const nm = { test_final: "Final", test_fresh: "Dev B", test_ood: "Dev A" }, col = { test_final: C.s1, test_fresh: C.s2, test_ood: C.s3 }, shp = { test_final: "circle", test_fresh: "square", test_ood: "triangle" };
+    const points = S.ood_templates.map((t) => ({ x: t.overlap, y: t.evt_acc, color: col[t.set], shape: shp[t.set], tip: [`${nm[t.set]}: ${t.template.replace(/\/(ood|fresh)/, " #")}`, `event accuracy ${pct(t.evt_acc, 0)} over ${t.n} incidents`, `${pct(t.overlap, 0)} of its content words occur in training for this event`] }));
+    figure(host, { num: ++n, title: "Held-out templates: event accuracy against shared vocabulary", caption: "One dot per held-out message template. Horizontal: share of the template's content words that appear in the training messages of the same event.",
+      legend: [{ name: "Final (circle)", color: C.s1 }, { name: "Dev B (square)", color: C.s2 }, { name: "Dev A (triangle)", color: C.s3 }],
+      table: { head: ["Set", "Template", "Shared vocabulary", "Event accuracy", "Incidents"], rows: S.ood_templates.map((t) => [nm[t.set], t.text, pct(t.overlap, 0), pct(t.evt_acc, 0), t.n]) },
+      draw: (ctx) => scatter(ctx, { points, color: C.s1, xLabel: "Content words shared with training" }) });
+  }
+  // 9. relevance gate
+  if (S.gate?.base?.held_out?.hist_incidents) {
+    const G = S.gate.base, h = G.held_out, nb = h.hist_incidents.length;
+    const rows = [{ name: "Incidents, held-out wording", color: C.s1, bins: h.hist_incidents }, { name: "Other components' warnings and errors", color: C.s3, bins: h.hist_unrelated }];
+    figure(host, { num: ++n, title: "Relevance scores: incidents against everything else", caption: `Share of ${h.n_incidents} held-out incident lines and ${h.n_unrelated} unrelated lines per score bin. Whole-log mode keeps a record when its line scores at least ${G.threshold.toFixed(2)}.`, height: 300, legend: rows,
+      table: { head: ["Score", rows[0].name, rows[1].name], rows: h.hist_incidents.map((v, i) => [`${(i / nb).toFixed(2)} to ${((i + 1) / nb).toFixed(2)}`, pct(v), pct(h.hist_unrelated[i])]) },
+      draw: (ctx) => histPair(ctx, { rows, threshold: G.threshold, xLabel: "Relevance score from the probe" }) });
+  }
+}
+
+function blockDiagram() {
+  const W = 564, H = 346, NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
+  s.setAttribute("viewBox", `0 0 ${W} ${H}`); s.setAttribute("role", "img");
+  s.setAttribute("aria-label", "Block diagram. Raw log, tokenizer, three encoder layers, memory. Two decoder layers read the memory and feed a vocabulary softmax and a copy attention, mixed by a gate. A schema state machine filters the result into a record. A relevance probe reads the same memory and adds a score to the record. Records go to SQLite and to the REST, MCP, LangChain, command-line and browser front ends. LoRA adapters attach to the encoder and decoder projections.");
+  const mk = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt) e.textContent = txt; s.append(e); return e; };
+  const head = mk("marker", { id: "ah", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" });
+  head.append(document.createElementNS(NS, "path")); head.firstChild.setAttribute("d", "M0,0L8,4L0,8z"); head.firstChild.setAttribute("fill", "#14201B");
+  const F = "Archivo, Helvetica Neue, Arial, sans-serif";
+  const box = (x, y, w, h, title, sub, fill = "#fff", dash) => {
+    mk("rect", { x, y, width: w, height: h, fill, stroke: "#14201B", "stroke-width": 1.3, ...(dash ? { "stroke-dasharray": "5 3" } : {}) });
+    mk("text", { x: x + w / 2, y: y + (sub ? h / 2 - 3 : h / 2 + 4), "text-anchor": "middle", "font-size": 12.5, "font-weight": 700, "font-family": F, fill: "#14201B" }, title);
+    if (sub) mk("text", { x: x + w / 2, y: y + h / 2 + 12, "text-anchor": "middle", "font-size": 10, "font-family": F, fill: "#51605A" }, sub);
+  };
+  const arrow = (d, dash) => mk("path", { d, stroke: "#14201B", "stroke-width": 1.3, fill: "none", "marker-end": "url(#ah)", ...(dash ? { "stroke-dasharray": "5 3" } : {}) });
+  // row 1: reading the input
+  box(8, 12, 96, 46, "Raw log", "a line, or a few");
+  box(128, 12, 132, 46, "Tokenizer", "BPE, space bit, <ts>");
+  box(284, 12, 132, 46, "Encoder ×3", "self-attention, FFN");
+  box(440, 12, 116, 46, "Memory", "one vector per token");
+  arrow("M104,35H127"); arrow("M260,35H283"); arrow("M416,35H439");
+  // adapters sit between the two stacks they modify
+  box(284, 72, 132, 28, "LoRA adapter", null, "#fff", true);
+  arrow("M350,72V59", true); arrow("M312,100V129", true);
+  // row 2: writing the output, and the second reader of the memory
+  box(284, 130, 132, 46, "Decoder ×2", "self, cross, FFN");
+  arrow("M468,58V114H384V129");
+  box(440, 130, 116, 46, "Relevance probe", "mean + max, linear", "#DCE6FA");
+  arrow("M528,58V129");
+  box(128, 122, 132, 28, "Vocabulary softmax");
+  box(128, 156, 132, 28, "Copy attention");
+  mk("text", { x: 194, y: 198, "text-anchor": "middle", "font-size": 10, "font-family": F, fill: "#7a5a00" }, "points at input positions");
+  arrow("M284,144L261,137"); arrow("M284,162L261,169");
+  box(8, 130, 96, 46, "Gate", "mixes the two", "#FBF0CC");
+  arrow("M128,137L105,146"); arrow("M128,169L105,160");
+  // row 3: constraint and record
+  box(8, 226, 252, 46, "Schema state machine", "allowed tokens: enum trie, input spans, key order", "#DDEEE7");
+  arrow("M56,176V225");
+  box(284, 226, 132, 46, "Record", "fields, confidence, relevance");
+  arrow("M260,249H283");
+  arrow("M498,176V200H384V225");
+  box(440, 226, 116, 46, "SQLite", "samples, runs, preds");
+  arrow("M416,249H439");
+  // row 4: consumers
+  box(128, 302, 428, 34, "REST API, MCP server, LangChain tool, command line, this page");
+  arrow("M350,272V301");
+  $("blockdiagram").append(s);
+}
+
+// ------------------------------------------------------------------ static content
+const REFS = [
+  ["Transformer encoder-decoder", "Vaswani et al., NeurIPS 2017", "https://arxiv.org/abs/1706.03762", "The architecture, written out by hand with pre-layer-norm blocks so the JavaScript port can mirror it."],
+  ["Pointer-generator copying", "See, Liu and Manning, ACL 2017", "https://arxiv.org/abs/1704.04368", "Output distribution mixes vocabulary and input attention through a learned gate; codes and identifiers are copied, not spelled."],
+  ["Subword tokenization (BPE)", "Sennrich, Haddow and Birch, ACL 2016", "https://arxiv.org/abs/1508.07909", "Merges learned inside letter and digit runs only, with whitespace moved to a feature bit so copies are exact."],
+  ["Guided generation with a state machine", "Willard and Louf, 2023", "https://arxiv.org/abs/2307.09702", "Decoding masked by a finite-state view of the schema; here extended with a rule that general JSON-schema masks lack: a value must be a span of the input."],
+  ["Grammar-constrained decoding for extraction", "Geng, Josifoski, Peyrard and West, EMNLP 2023", "https://arxiv.org/abs/2305.13971", "Input-dependent grammars: the allowed outputs depend on the text being read."],
+  ["LoRA", "Hu et al., ICLR 2022", "https://arxiv.org/abs/2106.09685", "Low-rank updates beside frozen weights; the sweep over rank and placement is section 6."],
+  ["Log parsing with LLMs", "Jiang et al. (LILAC), FSE 2024", "https://arxiv.org/abs/2310.01796", "Motivates the split of labour: LLM quality with a cache to keep cost down. Sluice is the cheap path; the LLM is the fallback."],
+  ["In-context log parsing", "Xu et al. (DivLog), ICSE 2024", "https://arxiv.org/abs/2307.09950", "The prompt-only alternative: no training, but every line costs an LLM call."],
+  ["Log benchmark practice", "Zhu et al. (Loghub), ISSRE 2023", "https://arxiv.org/abs/2008.06448", "Model for how the test sets are organised; its logs have no multimedia incidents with labelled fields, hence the synthetic corpus."],
+  ["LLM cascades", "Chen, Zaharia and Zou (FrugalGPT), 2023", "https://arxiv.org/abs/2305.05176", "Answer with the small model when confident, escalate otherwise; the threshold comes from Figure 7."],
+  ["Linear probes on frozen features", "Alain and Bengio, 2016", "https://arxiv.org/abs/1610.01644", "The relevance gate: one linear layer on the pooled encoder states, fitted without touching the model."],
+  ["Out-of-distribution baseline", "Hendrycks and Gimpel, ICLR 2017", "https://arxiv.org/abs/1610.02136", "Thresholding the model's own confidence is the baseline the gate is compared against, by area under the ROC curve (section 5.3)."],
+  ["Structure generation for extraction", "Lu et al. (UIE), ACL 2022", "https://arxiv.org/abs/2203.12277", "Extraction as text-to-structure generation rather than tagging, which lets one decoder emit enum and copied fields."],
+];
+const LIMITS = [
+  "Training data is synthetic. Real logs are messier and the event list would differ; expect to label a few hundred real incidents and fine-tune before relying on it.",
+  "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches many of those, not all.",
+  "One incident per input, ASCII text, 160 input tokens. Longer inputs are truncated, not rejected. Whole-log mode reads lines one at a time, so an incident whose evidence is spread over several lines is read without its context.",
+  "The relevance gate is a linear probe fitted on synthetic lines from about thirty kinds of unrelated error. On held-out wording it lets through roughly one unrelated line in five and drops roughly one incident in seven; a real log has far more kinds of unrelated error than it was fitted on. Treat whole-log output as a shortlist.",
+  "Decoding is greedy. The constraint guarantees a well-formed record, not a correct one: a wrong event type is still a valid record.",
+  "No large-language-model baseline was measured, because the build environment had no API access. The cascade code is tested against a stub only.",
+  "The base model was trained once. Adapters at ranks 4, 8 and 16 and full fine-tuning were repeated with three seeds (Figure 4); every other sweep point is a single run, and differences of a point or two between neighbouring settings are within noise.",
+  "Intervals in section 5.2 cover the sampling of test incidents only. They say nothing about how a retrained model would differ.",
+];
+const CODE = {
+  REST: () => `# the API is one process: numpy + FastAPI, no PyTorch
+uvicorn sluice.api:app --port 7860
+
+curl -s ${CFG.api ? API : "http://localhost:7860"}/extract -H 'content-type: application/json' -d '{
+  "text": "<3>[ 5739.303916] exynos-is: sensor imx766 i2c transfer failed on bus 2 rc=-110"
+}'
+# {"record": {"sub":"camera","sev":"error","comp":"exynos-is","evt":"sensor_i2c_fail",
+#             "code":"-110","dev":"imx766"},
+#  "confidence": 0.99, "relevance": 0.99, "field_confidence": {...}, "problems": [], "latency_ms": 12.4}
+
+POST /extract/batch   up to 256 texts
+POST /mine            a whole log: every warning-or-worse line, with record, relevance and verdict
+GET  /schema          fields and allowed values
+POST /sql             read-only SELECT over the evaluation database
+GET  /docs            OpenAPI reference`,
+  "Command line": () => `# mine a log file; incidents go to a CSV
+python -m sluice.cli mine device.log --csv incidents.csv
+# 48213 lines, 912 at warning level or worse, 37 incidents
+
+python -m sluice.cli extract "E/CCodec( 912): hevc decoder init failed rc=-12 (3840x2160)"
+python -m sluice.cli extract --file incidents.txt --adapter audio
+python -m sluice.cli db "SELECT * FROM run_split_metrics WHERE run_id = 'base'"`,
+  Python: () => `from sluice.service import get_extractor
+
+ex = get_extractor()                       # loads the exported int8 model once; numpy only
+out = ex.extract(["E/CCodec( 912): hevc decoder init failed rc=-12 (3840x2160)"])
+out[0]["record"]      # {'sub': 'codec', 'sev': 'error', 'comp': 'CCodec', 'evt': 'decoder_init_fail', ...}
+out[0]["relevance"]   # probe score: is this an incident the model knows?
+
+ex.extract(texts, adapter="audio")         # same base weights + LoRA adapter
+ex.extract(texts, constrained=False)       # raw model, for studying failures
+ex.mine(open("device.log").read())         # whole-log mode`,
+  "MCP server": () => `# sluice/mcp_server.py exposes five tools over the Model Context Protocol:
+#   extract_incident, extract_incidents, mine_log, get_schema, query_eval_db
+
+python -m sluice.mcp_server                # stdio transport
+
+# client configuration (desktop assistants, IDE agents, any MCP client)
+{
+  "mcpServers": {
+    "sluice": { "command": "python", "args": ["-m", "sluice.mcp_server"] }
+  }
+}`,
+  LangChain: () => `from langgraph.prebuilt import create_react_agent
+from sluice.langchain_tool import sluice_tool, openai_function_schema
+
+agent = create_react_agent(llm, [sluice_tool()])
+agent.invoke({"messages": [("user", "Triage these three log excerpts: ...")]})
+
+openai_function_schema()                   # the same tool as raw JSON schema`,
+  "LLM cascade": () => `from sluice.llm import Cascade
+from sluice.service import get_extractor
+
+# answer locally when confident, escalate otherwise (any OpenAI-compatible endpoint)
+cascade = Cascade(get_extractor(), threshold=0.5)
+cascade.extract(text)   # {"record": ..., "route": "local" | "llm", ...}`,
+  Reproduce: () => `pip install -r requirements.txt
+./scripts/run_experiments.sh     # data, training, ablation, sweep, gate, export: about 2 hours on 2 CPU cores
+pytest                           # tokenizer, schema, constraint, model, runtimes, API, MCP, cascade
+node tests/js_parity.mjs         # the JavaScript runtime emits the same tokens as PyTorch`,
+};
+
+function renderStatic() {
+  const rt = $("reftbl").tBodies[0];
+  for (const [idea, src, url, use] of REFS) {
+    const tr = rt.insertRow();
+    tr.insertCell().textContent = idea;
+    const a = el("a", "", src); a.href = url; a.rel = "noopener";
+    tr.insertCell().append(a);
+    tr.insertCell().textContent = use;
+  }
+  for (const l of LIMITS) $("limlist").append(el("li", "", l));
+  const rv = $("revtbl").tBodies[0];
+  for (const [r, c] of [["B (this page)", "Whole-log mode with a relevance gate. Copy-head ablation run. Three seeds for the main fine-tuning settings, bootstrap intervals and a paired test against the baseline. The API now runs on a NumPy runtime with the same int8 weights as this page. The base model and its test scores are unchanged from revision A."],
+    ["A", "Third training iteration: sampled component and device names. Final held-out set added and scored once."], ["Pre-release 2", "Fragment-composed training data, variable context length, token dropout. Kept in the runs table as base-iter2."], ["Pre-release 1", "Template-only training data. Kept in the runs table as base-iter1; see section 7.6."]]) {
+    const tr = rv.insertRow(); tr.insertCell().textContent = r; tr.insertCell().textContent = c;
+  }
+  const tabs = $("tabs");
+  Object.keys(CODE).forEach((name, i) => {
+    const b = el("button", "", name);
+    b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === 0));
+    b.addEventListener("click", () => { tabs.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", String(x === b))); $("tabcode").textContent = CODE[name](); });
+    tabs.append(b);
+  });
+  $("tabcode").textContent = CODE.REST();
+  // header and footer links from config.js
+  const link = (txt, href) => { const a = el("a", "", txt); a.href = href; a.rel = "noopener"; return a; };
+  if (CFG.repo) { $("mast-links").append(link("Source on GitHub", CFG.repo)); $("foot-links").append(link("Source", CFG.repo), " ", link("How it was built", CFG.repo.replace(/\/+$/, "") + "/blob/main/docs/DESIGN.md")); }
+  if (CFG.author) $("foot-by").textContent = `Sluice, designed and built by ${CFG.author}.`;
+  blockDiagram();
+}
+
+// ------------------------------------------------------------------ evaluation database (sql.js)
+const QUERIES = [
+  ["Exact match by run and test set", "SELECT run_id, split, n, exact_match, valid_rate, hallucination_rate\nFROM run_split_metrics\nWHERE split LIKE 'test%'\nORDER BY split, exact_match DESC;"],
+  ["Field-level F1 on the final held-out set", "SELECT field, tp, fp, fn, precision, recall, f1\nFROM field_f1\nWHERE run_id = 'base' AND split = 'test_final'\nORDER BY f1;"],
+  ["Hardest event types", "SELECT s.event, COUNT(*) AS n, ROUND(AVG(p.exact), 3) AS exact_match\nFROM predictions p JOIN samples s ON s.id = p.sample_id\nWHERE p.run_id = 'base' AND s.split = 'test_final'\nGROUP BY s.event ORDER BY exact_match LIMIT 12;"],
+  ["Confident but wrong", "SELECT ROUND(p.conf, 3) AS conf, s.split, s.text, s.label, p.pred\nFROM predictions p JOIN samples s ON s.id = p.sample_id\nWHERE p.run_id = 'base' AND p.exact = 0 AND s.split LIKE 'test%'\nORDER BY p.conf DESC LIMIT 20;"],
+  ["What the constraint prevents", "SELECT s.split,\n       SUM(u.hallucinated) AS hallucinated_without,\n       SUM(1 - u.valid)    AS invalid_without,\n       SUM(c.hallucinated) AS hallucinated_with,\n       SUM(1 - c.valid)    AS invalid_with\nFROM predictions u\nJOIN predictions c ON c.sample_id = u.sample_id AND c.run_id = 'base'\nJOIN samples s ON s.id = u.sample_id\nWHERE u.run_id = 'base-unconstrained'\nGROUP BY s.split;"],
+  ["Fine-tuning sweep", "SELECT run_id,\n       json_extract(config, '$.targets') AS targets,\n       json_extract(config, '$.r') AS rank,\n       json_extract(config, '$.lr') AS lr,\n       json_extract(config, '$.n_audio') AS n_audio,\n       json_extract(config, '$.trainable_params') AS trainable,\n       json_extract(metrics, '$.audio_test_id.exact') AS audio,\n       json_extract(metrics, '$.audio_test_ood.exact') AS audio_held_out,\n       json_extract(metrics, '$.test_id.exact') AS original\nFROM runs WHERE kind IN ('lora', 'full_ft')\nORDER BY trainable, run_id;"],
+  ["Copy head, with and without", "SELECT split,\n       MAX(CASE WHEN run_id = 'base' THEN exact_match END) AS copy_head,\n       MAX(CASE WHEN run_id = 'nocopy' THEN exact_match END) AS no_copy_head,\n       MAX(CASE WHEN run_id = 'base-unconstrained' THEN hallucination_rate END) AS invented_copy_head_unconstrained,\n       MAX(CASE WHEN run_id = 'nocopy-unconstrained' THEN hallucination_rate END) AS invented_no_copy_unconstrained\nFROM run_split_metrics WHERE split LIKE 'test%' GROUP BY split;"],
+  ["Spread over seeds", "SELECT REPLACE(REPLACE(run_id, '-s1', ''), '-s2', '') AS configuration, COUNT(*) AS runs,\n       ROUND(AVG(json_extract(metrics, '$.audio_test_id.exact')), 4) AS audio_mean,\n       MIN(json_extract(metrics, '$.audio_test_id.exact')) AS audio_min,\n       MAX(json_extract(metrics, '$.audio_test_id.exact')) AS audio_max,\n       ROUND(AVG(json_extract(metrics, '$.test_id.exact')), 4) AS original_mean\nFROM runs WHERE kind IN ('lora', 'full_ft')\nGROUP BY 1 HAVING COUNT(*) > 1 ORDER BY audio_mean;"],
+  ["Relevance gate and whole-log scores", "SELECT 'probe AUROC, held-out' AS measure, json_extract(metrics, '$.base.held_out.probe_auroc') AS value FROM runs WHERE run_id = 'gate'\nUNION ALL SELECT 'decoder-confidence AUROC, held-out', json_extract(metrics, '$.base.held_out.confidence_auroc') FROM runs WHERE run_id = 'gate'\nUNION ALL SELECT 'incidents kept, held-out', json_extract(metrics, '$.base.held_out.incidents_kept') FROM runs WHERE run_id = 'gate'\nUNION ALL SELECT 'unrelated lines rejected, held-out', json_extract(metrics, '$.base.held_out.unrelated_rejected') FROM runs WHERE run_id = 'gate'\nUNION ALL SELECT 'whole log: precision', json_extract(metrics, '$.precision') FROM runs WHERE run_id = 'mine'\nUNION ALL SELECT 'whole log: recall', json_extract(metrics, '$.recall') FROM runs WHERE run_id = 'mine'\nUNION ALL SELECT 'whole log: found and exactly right', json_extract(metrics, '$.end_to_end') FROM runs WHERE run_id = 'mine';"],
+  ["Dataset composition", "SELECT split, COUNT(*) AS rows_here, ROUND(AVG(n_tokens), 1) AS avg_tokens,\n       ROUND(AVG(distractors), 2) AS avg_distractor_lines, SUM(is_ood) AS held_out_templates\nFROM samples GROUP BY split;"],
+  ["Tables and views", "SELECT type, name FROM sqlite_master\nWHERE type IN ('table', 'view') ORDER BY type, name;"],
+];
+
+function loadScript(src) {
+  return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("could not load " + src)); document.head.append(s); });
+}
+
+async function openDb() {
+  if (st.db) return st.db;
+  const say = (t) => ($("dbstatus").textContent = t);
+  say("Starting SQLite…");
+  if (!window.initSqlJs) await loadScript("vendor/sql-asm.js");
+  const SQL = await window.initSqlJs();
+  const db = new SQL.Database();
+  db.run((await J("data/schema.json")).sql);
+  say("Loading rows…");
+  const [samples, runs, preds, tlog] = await Promise.all([J("data/samples.json"), J("data/runs.json"), J("data/predictions.json"), J("data/train_log.json")]);
+  // rows: array of objects, or a compact table whose first element is the list of column names
+  const fill = (table, cols, rows) => {
+    const s = db.prepare(`INSERT INTO ${table}(${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`);
+    if (Array.isArray(rows[0])) { const at = cols.map((c) => rows[0].indexOf(c)); for (let i = 1; i < rows.length; i++) s.run(at.map((j) => rows[i][j])); }
+    else for (const r of rows) s.run(cols.map((c) => (r[c] === undefined ? null : r[c])));
+    s.free();
+  };
+  db.run("BEGIN");
+  fill("samples", ["id", "split", "subsystem", "event", "format", "template", "is_ood", "is_noisy", "distractors", "n_tokens", "text", "label", "dataset_version"], samples);
+  fill("runs", ["run_id", "kind", "created_at", "config", "metrics", "notes"], runs);
+  fill("predictions", ["run_id", "sample_id", "pred", "exact", "valid", "hallucinated", "conf"], preds);
+  fill("train_log", ["run_id", "step", "loss", "val_exact", "elapsed_s"], tlog);
+  db.run("COMMIT");
+  st.db = db;
+  $("db-counts").textContent = `${(samples.length - 1).toLocaleString("en-US")} labelled incidents (every test set, plus a sample of the training set), ${runs.length} runs and ${(preds.length - 1).toLocaleString("en-US")} per-sample predictions`;
+  return db;
+}
+
+async function runSql(sql) {
+  const out = $("dbout"), say = (t) => ($("dbstatus").textContent = t);
+  try {
+    if (!/^\s*(select|with)\b/i.test(sql)) throw new Error("Only SELECT statements run here.");
+    const remote = st.apiUp && $("db-where").value === "server", t0 = performance.now();
+    let columns, values;
+    if (remote) { say("Asking the API server…"); const r = await post("/sql", { sql: sql.trim().replace(/;\s*$/, "") }); columns = r.columns; values = r.rows; }
+    else { const db = await openDb(), res = db.exec(sql); if (res.length) ({ columns, values } = res[res.length - 1]); }
+    out.replaceChildren();
+    if (!columns || !values.length) { say("Query ran; it returned no rows."); return; }
+    const t = el("table"), hr = t.createTHead().insertRow();
+    for (const c of columns) hr.append(el("th", "", c));
+    const tb = t.createTBody();
+    for (const r of values.slice(0, 200)) { const tr = tb.insertRow(); for (const v of r) tr.insertCell().textContent = v === null ? "" : String(v); }
+    out.append(t);
+    say(`${values.length} row${values.length === 1 ? "" : "s"}${values.length > 200 ? ", first 200 shown" : ""} in ${(performance.now() - t0).toFixed(0)} ms` + (remote ? ", from the full database on the API server (the server returns at most 200 rows)." : "."));
+  } catch (e) {
+    out.replaceChildren();
+    say(`Query failed: ${e.message}`);
+  }
+}
+
+function setupDb() {
+  const host = $("queries");
+  QUERIES.forEach(([name, sql], i) => {
+    const b = el("button", "", name);
+    b.type = "button"; b.setAttribute("aria-pressed", String(i === 0));
+    b.addEventListener("click", () => { host.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); $("sql").value = sql; runSql(sql); });
+    host.append(b);
+  });
+  if (!$("sql").value) $("sql").value = QUERIES[0][1];
+  $("runsql").addEventListener("click", () => runSql($("sql").value));
+  $("sql").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") runSql($("sql").value); });
+  // Open the database once the reader gets near it, so the first result is already there.
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); runSql($("sql").value); } }, { rootMargin: "600px" });
+  io.observe($("database"));
+}
+
+// ------------------------------------------------------------------ optional: a live Sluice API (config.js, or the same origin when run locally)
+async function setupApi() {
+  const box = $("api"), state = (s, label, note) => { box.dataset.s = s; $("api-state").textContent = label; $("api-note").textContent = note; };
+  if (!API) { state("none", "No API configured", "This copy of the site has no backend address in config.js. Everything on the page runs in the browser without one; the API exists for programs."); return; }
+  const ping = async () => { const c = new AbortController(), t = setTimeout(() => c.abort(), 9000); try { const r = await fetch(API + "/health", { signal: c.signal }); return r.ok ? await r.json() : null; } catch { return null; } finally { clearTimeout(t); } };
+  let info = null;
+  if (!CFG.api) {  // opened on localhost without config: there is an API only if uvicorn is what serves this page
+    info = await ping();
+    if (info?.status !== "ok") { state("none", "No API here", "This page is being served as plain files. Start it with “python -m sluice.cli serve” to get the API at the same address, or set one in config.js."); return; }
+  } else {
+    state("wake", "Waking the API", `${API} is on a free plan that sleeps when idle; the first request can take about a minute. The page does not wait for it.`);
+    for (let i = 0; i < 16 && !(info = await ping()); i++) await new Promise((r) => setTimeout(r, 4000));
+    if (info?.status !== "ok") { state("down", "API not answering", `${API} did not answer within two minutes. The page does not depend on it.`); return; }
+  }
+  st.apiUp = true;
+  state("up", "API is up", `${API} answers: version ${info.version}, ${info.parameters.toLocaleString("en-US")} parameters, runtime ${info.runtime}` + (info.adapters?.length ? `, adapters: ${info.adapters.join(", ")}` : "") + ". It runs the same int8 weights as this page, so the two should agree exactly.");
+  $("api-acts").hidden = false; $("api-docs").href = API + "/docs";
+  $("mine-where").hidden = false; $("db-where").hidden = false;
+  $("api-run").addEventListener("click", async () => {
+    if (!st.last) return;
+    const out = $("api-out"), body = { text: st.last.text, adapter: $("sw-adapter").checked ? "audio" : null, constrained: $("sw-constrain").checked };
+    out.hidden = false; out.textContent = "Waiting for the API…";
+    try {
+      const t0 = performance.now(), r = await post("/extract", body), same = JSON.stringify(r.record) === JSON.stringify(st.last.res.record);
+      out.textContent = `POST ${API}/extract\n${JSON.stringify(r.record)}\nrelevance ${r.relevance}, confidence ${r.confidence}; ${r.latency_ms} ms of compute on the server, ${(performance.now() - t0).toFixed(0)} ms round trip.\n` +
+        (same ? "Identical to the record computed in this tab." : `Differs from this tab's record: ${JSON.stringify(st.last.res.record)}`);
+    } catch (e) { out.textContent = `The API call failed: ${e.message}`; }
+  });
+}
+
+// ------------------------------------------------------------------ boot
+async function boot() {
+  drawTraces();
+  addEventListener("resize", () => { clearTimeout(drawTraces.t); drawTraces.t = setTimeout(drawTraces, 150); });
+  renderStatic();
+  setupDb();
+  setupFileMode();
+  setupApi();
+  const modelP = J("model.json");
+  const dataP = Promise.all([J("data/summary.json"), J("data/runs.json"), J("data/train_log.json")]);
+  try {
+    const [model, examples] = await Promise.all([modelP, J("data/examples.json")]);
+    st.base = new Engine(model);
+    st.examples = examples;
+    try { st.audio = st.base.withAdapter(await J("adapter-audio.json")); }
+    catch { $("sw-adapter").disabled = true; }
+    setupBoard();
+    const [S, runList, tlog] = await dataP;
+    const runs = Object.fromEntries(runList.map((r) => [r.run_id, { ...r, config: JSON.parse(r.config), metrics: JSON.parse(r.metrics) }]));
+    const M = indexSummary(S);
+    renderTables(S, M, runs, model);
+    renderIteration(S, M);
+    renderFigures(S, M, runs, tlog);
+    setTimeout(measureLatency, 300);
+  } catch (e) {
+    led("bad", "Error");
+    $("meter").textContent = `Could not load the model: ${e.message}`;
+    console.error(e);
+  }
+}
+boot();

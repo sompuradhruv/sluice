@@ -1,0 +1,13 @@
+# Render Blueprint: the Sluice API as one free web service.
+# Dashboard -> New -> Blueprint -> pick this repository -> Apply.  See docs/DEPLOY.md.
+services:
+  - type: web
+    name: sluice-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-serve.txt
+    startCommand: uvicorn sluice.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
