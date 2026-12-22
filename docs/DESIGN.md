@@ -270,8 +270,9 @@ tokenizer, the schema and the gate), is read by two runtimes besides PyTorch:
 
 1. Replace the generator with real logs: LLM-labelled, human-spot-checked,
    then fine-tune. The pipeline, database and evaluation stay as they are.
-2. Start from a pretrained small encoder or LLM when a GPU and model hub are
-   available; keep the copy constraint.
+2. Take the pretrained-LLM comparison (`notebooks/llm_comparison.ipynb`)
+   further: constrain its decoding to the schema, try more than one model size
+   and seed, and distil the better system into the smaller one.
 3. Benchmark the cascade end to end with a real LLM.
 4. Whole-log mode reads one line at a time. Group neighbouring lines of the
    same process into one input so multi-line incidents keep their context.

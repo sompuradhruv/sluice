@@ -21,6 +21,9 @@ distributed systems to mobile systems, and is the base of most parsing
 benchmarks. Its Android logs are generic system logs: nothing in it has
 multimedia incidents with labelled fields. That gap is why this project ships a
 synthetic corpus with a held-out-phrasing split instead of reusing a public one.
+Loghub's Android log is still useful as a negative test: its warnings and errors
+are real and unrelated, so `scripts/real_logs.py` runs whole-log mode over it
+and counts how many the relevance gate wrongly keeps (docs/RESULTS.md).
 
 **LLMs for parsing.** Two recent lines of work replace heuristics with language
 models:
@@ -143,6 +146,10 @@ Taken: LoRA for onboarding a new subsystem, with a sweep over rank, placement
 learning rate and label budget. Like [15], the deployed base is quantized (int8
 in the browser) and the adapter stays in float.
 
+The same recipe is also applied to a pretrained model as a point of comparison:
+`notebooks/llm_comparison.ipynb` fine-tunes Qwen2.5-0.5B-Instruct [24] with LoRA
+on this project's training set and scores it on the same test incidents.
+
 Catastrophic forgetting [16] is the known risk when a model is adapted on new
 data only. The study measures it directly, with and without replaying base
 data during adaptation.
@@ -199,3 +206,4 @@ without long warm-up, and tying the input embedding to the output projection
 21. O. Press, L. Wolf. *Using the Output Embedding to Improve Language Models.* EACL 2017. arXiv:1608.05859.
 22. D. Hendrycks, K. Gimpel. *A Baseline for Detecting Misclassified and Out-of-Distribution Examples in Neural Networks.* ICLR 2017. arXiv:1610.02136.
 23. G. Alain, Y. Bengio. *Understanding intermediate layers using linear classifier probes.* 2016. arXiv:1610.01644.
+24. Qwen Team. *Qwen2.5 Technical Report.* 2024. arXiv:2412.15115.

@@ -96,7 +96,7 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:4px}
 .sub a{padding:6px 13px;border-radius:99px;border:1px solid var(--rule);color:var(--ink-2);text-decoration:none;font-size:13.5px;font-weight:500;white-space:nowrap;background:var(--surface)}
 .sub a:hover{color:var(--ink);border-color:var(--ink-3)}
 .sub a[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.pane>h2,.view>h2{font-size:18px;font-weight:620;margin:26px 0 8px}
+.pane>h2,.view>h2,.pane h2.gap{font-size:18px;font-weight:620;margin:26px 0 8px}
 .pane>h2:first-child{margin-top:0}
 .pane h3{font-size:15px;font-weight:620;margin:20px 0 6px}
 .pane p,.view>p{max-width:78ch}
@@ -269,6 +269,7 @@ ul.dash li{padding:4px 0 4px 16px;position:relative;line-height:1.45;max-width:8
 ul.dash li::before{content:"";position:absolute;left:0;top:.74em;width:7px;height:2px;background:var(--ink-3)}
 ul.dash b{font-weight:620;font-variant-numeric:tabular-nums}
 #revtbl td:first-child{white-space:nowrap}
+#llm-realex td:first-child,#llm-realex td:nth-child(2){font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
 pre.code{margin:0;background:var(--code-bg);color:var(--code-ink);border:1px solid var(--rule);padding:14px 16px;border-radius:9px;font-family:var(--mono);font-size:12.3px;line-height:1.7;overflow-x:auto;white-space:pre}
 
 /* ---- data tab */
@@ -470,6 +471,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
     <a href="#/results/training" data-sub="training">Training and ablation</a>
     <a href="#/results/finetune" data-sub="finetune">Fine-tuning</a>
     <a href="#/results/confidence" data-sub="confidence">Confidence and whole logs</a>
+    <a href="#/results/llm" data-sub="llm" id="sub-llm" hidden>Against an LLM</a>
     <a href="#/results/size" data-sub="size">Size, speed, limits</a>
   </nav>
 
@@ -506,7 +508,33 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
     <p>The extractor always answers with one of its event types, so on a real log something has to say "not mine" first. A logistic-regression probe on the frozen encoder does that. It is scored on incident wording, component names and unrelated error lines that were not used to fit it.</p>
     <div class="scroll"><table class="tbl" id="gatetbl"><thead><tr><th>Measure</th><th class="r">Seen wording</th><th class="r">Held-out wording</th><th>Condition</th></tr></thead><tbody></tbody></table></div>
     <p class="note" id="gatenote"></p>
+    <div id="real-box" hidden>
+      <h2 class="gap">On a real Android log</h2>
+      <p id="real-sum"></p>
+      <div class="scroll"><table class="tbl" id="realtbl"><thead><tr><th>Component that logged the lines</th><th class="r">Warning and error lines</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
+      <p class="note">Log: the Android sample of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. It is downloaded by <code>scripts/real_logs.py</code> and not redistributed with this project.</p>
+    </div>
     <div class="figs" id="figs-confidence"></div>
+  </div>
+
+  <div class="pane" data-pane="llm" hidden>
+    <p>Sluice is trained from scratch. The obvious alternative is a pretrained language model, so the same test incidents are given to one: first only prompted with the schema and two examples, then fine-tuned with LoRA on the same training set. It runs in a notebook on a free cloud GPU (<code>notebooks/llm_comparison.ipynb</code>), and the numbers below are read from the file it writes.</p>
+    <div class="notice" id="llm-off"><p>This comparison has not been run for this copy of the site yet, so this tab is not in the menu. Open <a id="colab-link" href="https://colab.research.google.com/" rel="noopener">the notebook in Google Colab</a>, choose a GPU runtime, run all cells, and put the <code>llm_comparison.json</code> it downloads at <code>web/data/llm_comparison.json</code>.</p></div>
+    <div id="llm-on" hidden>
+      <p id="llm-sum"></p>
+      <p class="note">Exact match: every field of the record equals the label. Invented: a copied field holds a value that does not occur in the input.</p>
+      <div class="scroll"><table class="tbl" id="llmtbl"><thead><tr><th>Test set</th><th class="r">Sluice</th><th class="r">Baseline</th><th class="r">LLM, prompted</th><th class="r">LLM, fine-tuned</th><th class="r">Fine-tuned LLM minus Sluice, points</th><th class="r">Invented, LLM</th><th class="r">Invented, Sluice</th></tr></thead><tbody></tbody></table></div>
+      <p class="note" id="llm-meta"></p>
+      <div class="figs" id="figs-llm"></div>
+      <div id="llm-real" hidden>
+        <h2 class="gap">Whole-log mode on the full real Android log</h2>
+        <p id="llm-real-sum"></p>
+        <div class="scroll"><table class="tbl" id="llm-realtbl"><thead><tr><th>Component that logged the lines</th><th>Camera, codec or display component</th><th class="r">Lines examined</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
+        <h3>Examples of lines the gate kept</h3>
+        <div class="scroll"><table class="tbl" id="llm-realex"><thead><tr><th>Line</th><th>Record Sluice extracted</th><th class="r">Relevance</th></tr></thead><tbody></tbody></table></div>
+        <p class="note">Log: Android_v1 of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. The log has no labels; "camera, codec or display component" is judged from the component's name alone.</p>
+      </div>
+    </div>
   </div>
 
   <div class="pane" data-pane="size" hidden>

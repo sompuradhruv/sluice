@@ -601,6 +601,17 @@ function renderTables(S, M, runs, model) {
     $("gatenote").textContent = "The probe's pooling (mean and max over tokens, not mean alone) was chosen by looking at the held-out lines, so its held-out figures are slightly optimistic. " +
       (A ? `Merging the audio adapter changes the encoder, so the adapter ships its own probe: area under ROC ${A.in_distribution.probe_auroc.toFixed(3)} on seen wording and ${A.held_out.probe_auroc.toFixed(3)} on held-out wording, with ${pct(A.held_out.incidents_kept)} of held-out incidents kept. Adapting the encoder for a new subsystem makes "not mine" harder to tell.` : "");
   }
+  // a real Android log: what the gate did with warnings and errors it has never seen the like of
+  const R = runs["real-android"]?.metrics;
+  if (R?.candidates) {
+    $("real-box").hidden = false;
+    $("real-sum").textContent = `Everything else here is measured on generated data. This is a real framework log from a phone: the ${R.lines.toLocaleString("en-US")}-line Android sample of the Loghub collection, none of which was used for training or for fitting the gate. It has ${R.candidates} lines at warning level or worse (${R.distinct_messages} distinct messages from ${R.components.length} components), ` +
+      (R.in_scope_candidates ? `${R.in_scope_candidates} of them from camera, codec or display components. ` : "and none of them comes from a camera, codec or display component. ") +
+      `The gate set aside ${R.rejected} of the ${R.candidates} and kept ${R.kept}; the highest relevance score was ${R.max_relevance.toFixed(2)}, against a threshold of ${R.threshold.toFixed(2)}. ` +
+      (R.in_scope_candidates ? "" : "So this measures false alarms on real, unrelated warnings and errors. It says nothing about finding real incidents, because this sample contains none.");
+    const rt = $("realtbl").tBodies[0];
+    for (const c of R.components) { const tr = rt.insertRow(); tr.insertCell().textContent = c.component; for (const v of [c.lines, c.kept, c.max_relevance.toFixed(2)]) { const d = tr.insertCell(); d.className = "r"; d.textContent = v; } }
+  }
   // copy-head ablation, on the How it works tab
   if (M.nocopy && $("ablation")) {
     const a = M.nocopy, u = M["nocopy-unconstrained"], bu = M["base-unconstrained"];
@@ -633,6 +644,38 @@ function renderTables(S, M, runs, model) {
   }
 }
 
+// The comparison with a pretrained LLM comes from a file the Colab notebook writes; until it has been run the tab says so.
+function renderLLM(d) {
+  if (!d || d.status !== "ok") return;
+  st.llm = d;
+  $("llm-off").hidden = true; $("llm-on").hidden = false; $("sub-llm").hidden = false;
+  const sets = SPLITS.filter(([s]) => d.splits[s]), f = d.splits.test_final || d.splits[sets[0][0]], n = (v) => v.toLocaleString("en-US");
+  const pts = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(100 * v).toFixed(1)}`, c = f.finetuned_minus_sluice;
+  $("llm-sum").textContent = `${d.model} has ${(d.model_params / 1e6).toFixed(0)} M parameters, about ${Math.round(d.model_params / 1289345)} times as many as Sluice. Prompted, without any training, it gets ${pct(f.llm_prompted.exact)} of the final held-out incidents exactly right. ` +
+    `Fine-tuned with a rank-${d.lora.rank} LoRA adapter (${n(d.lora.trainable_params)} trainable parameters, ${d.train_minutes} minutes on a ${d.gpu}) it gets ${pct(f.llm_finetuned.exact)}, against ${pct(f.sluice.exact[0])} for Sluice on the same ${f.n} incidents: a difference of ${pts(c.diff)} points (95% interval ${pts(c.diff_lo)} to ${pts(c.diff_hi)}).`;
+  const tb = $("llmtbl").tBodies[0];
+  tb.replaceChildren();
+  for (const [sp, label] of sets) {
+    const x = d.splits[sp], tr = tb.insertRow(), cell = (t, cls = "r") => { const e = tr.insertCell(); e.className = cls; e.textContent = t; }, dd = x.finetuned_minus_sluice;
+    cell(label, ""); cell(pct(x.sluice.exact[0])); cell(pct(x.baseline.exact[0])); cell(pct(x.llm_prompted.exact)); cell(pct(x.llm_finetuned.exact));
+    cell(`${pts(dd.diff)} (${pts(dd.diff_lo)} to ${pts(dd.diff_hi)})`); cell(pct(x.llm_finetuned.invented)); cell(pct(x.sluice.invented));
+  }
+  $("llm-meta").textContent = `${f.n} incidents per test set, drawn once with a fixed seed, so the intervals are wider than on the Accuracy tab; the difference is paired on the same incidents. The LLM decodes freely, without Sluice's schema constraint, which is why it can return a value that is not in the input. ` +
+    `One incident takes ${d.single_request_ms_gpu} ms with the fine-tuned LLM on a ${d.gpu} and ${d.sluice_cpu_ms} ms with Sluice on the same machine's CPU, both answering one request at a time. The LLM is about ${(d.model_params * 2 / 1e9).toFixed(1)} GB at 16 bits per weight plus a ${(d.lora.adapter_bytes_fp32 / 1e6).toFixed(1)} MB adapter; Sluice is 1.3 MB. ` +
+    `Measured ${d.date} with transformers ${d.versions.transformers} and peft ${d.versions.peft}; one fine-tuning run.`;
+  const R = d.real_logs_full;
+  if (R?.examined) {
+    $("llm-real").hidden = false;
+    $("llm-real-sum").textContent = `${R.source}: ${n(R.lines)} lines from a real phone, ${n(R.candidates)} of them at warning level or worse. An evenly spaced sample of ${n(R.examined)} went through Sluice and its relevance gate. ` +
+      `${n(R.in_scope_candidates)} of those came from components whose names suggest camera, codec or display; the gate kept ${n(R.in_scope_kept)} of them, and ${n(R.out_of_scope_kept)} of the ${n(R.examined - R.in_scope_candidates)} lines from every other component.`;
+    const rt = $("llm-realtbl").tBodies[0]; rt.replaceChildren();
+    for (const k of R.components.slice(0, 14)) { const tr = rt.insertRow(); tr.insertCell().textContent = k.component; tr.insertCell().textContent = k.in_scope ? "yes" : ""; for (const v of [n(k.lines), n(k.kept), k.max_relevance.toFixed(2)]) { const e = tr.insertCell(); e.className = "r"; e.textContent = v; } }
+    const et = $("llm-realex").tBodies[0]; et.replaceChildren();
+    for (const e of R.examples_kept || []) { const tr = et.insertRow(); tr.insertCell().textContent = e.text; tr.insertCell().textContent = JSON.stringify(e.record); const r = tr.insertCell(); r.className = "r"; r.textContent = e.relevance.toFixed(2); }
+    if (!(R.examples_kept || []).length) { const tr = et.insertRow(), x = tr.insertCell(); x.colSpan = 3; x.textContent = "The gate kept no line of the sample."; }
+  }
+}
+
 function renderIteration(S, M) {
   const host = $("iter"), i1 = S.iteration1, i2 = S.iteration2, b = M.base, bl = M.baseline;
   if (!i1 || !i2) return;
@@ -646,7 +689,7 @@ function renderIteration(S, M) {
   for (const [h, t] of paras) { const p = el("p"); p.append(el("b", "", h), t); host.append(p); }
 }
 
-const FIG_GROUPS = ["accuracy", "training", "finetune", "confidence"];
+const FIG_GROUPS = ["accuracy", "training", "finetune", "confidence", "llm"];
 function renderFigures(S, M, runs, tlog) {
   st.figArgs = [S, M, runs, tlog];
   const H = Object.fromEntries(FIG_GROUPS.map((g) => [g, $("figs-" + g)]));
@@ -736,6 +779,19 @@ function renderFigures(S, M, runs, tlog) {
       table: { head: ["Set", "Template", "Shared vocabulary", "Event accuracy", "Incidents"], rows: S.ood_templates.map((t) => [nm[t.set], t.text, pct(t.overlap, 0), pct(t.evt_acc, 0), t.n]) },
       draw: (ctx) => scatter(ctx, { points, color: C.s1, xLabel: "Content words shared with training" }) });
   }
+  // 10 (drawn last, numbered after the gate figure): Sluice against a pretrained LLM, when the notebook has been run
+  const drawLLM = () => {
+    const d = st.llm;
+    if (!d) return;
+    const sets = SPLITS.filter(([s]) => d.splits[s]), col = (k, pick) => sets.map(([s]) => pick(d.splits[s][k]));
+    const series = [{ name: "Sluice", color: C.s1, values: col("sluice", (x) => x.exact[0]), lo: col("sluice", (x) => x.exact[1]), hi: col("sluice", (x) => x.exact[2]) },
+      { name: "Classical baseline", color: C.s2, values: col("baseline", (x) => x.exact[0]) },
+      { name: "LLM, prompted", color: C.s3, values: col("llm_prompted", (x) => x.exact) },
+      { name: "LLM, fine-tuned (LoRA)", color: C.s4, values: col("llm_finetuned", (x) => x.exact), lo: col("llm_finetuned", (x) => x.exact_ci[1]), hi: col("llm_finetuned", (x) => x.exact_ci[2]) }];
+    figure(H.llm, { num: ++n, title: "Exact match: Sluice and a pretrained LLM on the same incidents", caption: `${d.model}, ${(d.model_params / 1e6).toFixed(0)} M parameters. ${d.n_eval} incidents per set. Whiskers: 95% bootstrap interval.`, legend: series,
+      table: { head: ["System", ...sets.map((s) => s[1])], rows: series.map((s) => [s.name, ...s.values.map((v) => pct(v))]) },
+      draw: (ctx) => groupedBars(ctx, { groups: sets.map((s) => s[1]), series }) });
+  };
   // 9. relevance gate
   if (S.gate?.base?.held_out?.hist_incidents) {
     const G = S.gate.base, h = G.held_out, nb = h.hist_incidents.length;
@@ -744,6 +800,7 @@ function renderFigures(S, M, runs, tlog) {
       table: { head: ["Score", rows[0].name, rows[1].name], rows: h.hist_incidents.map((v, i) => [`${(i / nb).toFixed(2)} to ${((i + 1) / nb).toFixed(2)}`, pct(v), pct(h.hist_unrelated[i])]) },
       draw: (ctx) => histPair(ctx, { rows, threshold: G.threshold, xLabel: "Relevance score from the probe" }) });
   }
+  drawLLM();
 }
 
 const cssv = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -814,12 +871,12 @@ const REFS = [
   ["Structure generation for extraction", "Lu et al. (UIE), ACL 2022", "https://arxiv.org/abs/2203.12277", "Extraction as text-to-structure generation rather than tagging, which lets one decoder emit enum and copied fields."],
 ];
 const LIMITS = [
-  "Training data is synthetic. Real logs are messier and the event list would differ; expect to label a few hundred real incidents and fine-tune before relying on it.",
+  "Training data is synthetic. The only real-log evidence is on false alarms: on a real Android framework log the gate set aside every unrelated warning and error (Results, Confidence and whole logs). Finding incidents in real logs is untested, the event list would differ, and a few hundred labelled real incidents and a fine-tune would be needed before relying on it.",
   "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches many of those, not all.",
   "One incident per input, ASCII text, 160 input tokens. Longer inputs are truncated, not rejected. Whole-log mode reads lines one at a time, so an incident whose evidence is spread over several lines is read without its context.",
   "The relevance gate is a linear probe fitted on synthetic lines from about thirty kinds of unrelated error. On held-out wording it lets through roughly one unrelated line in five and drops roughly one incident in seven; a real log has far more kinds of unrelated error than it was fitted on. Treat whole-log output as a shortlist.",
   "Decoding is greedy. The constraint guarantees a well-formed record, not a correct one: a wrong event type is still a valid record.",
-  "No large-language-model baseline was measured, because the build environment had no API access. The cascade code is tested against a stub only.",
+  "The comparison with a pretrained language model (Results, Against an LLM) is one fine-tuning run of one small model, on 300 incidents per test set, and that model decodes without a schema constraint. The cascade that escalates low-confidence inputs to an LLM is tested against a stub only.",
   "The base model was trained once. Adapters at ranks 4, 8 and 16 and full fine-tuning were repeated with three seeds (Figure 4); every other sweep point is a single run, and differences of a point or two between neighbouring settings are within noise.",
   "The intervals in the accuracy table cover the sampling of test incidents only. They say nothing about how a retrained model would differ.",
 ];
@@ -906,7 +963,8 @@ function renderStatic() {
   }
   for (const l of LIMITS) $("limlist").append(el("li", "", l));
   const rv = $("revtbl").tBodies[0];
-  for (const [r, c] of [["C (this site)", "The site became the front end of the API: extraction, log mining and SQL run on the server when it is up, with the in-tab model as the fallback and for the token view. A live database (PostgreSQL in the hosted set-up) logs requests and stores records people confirm or fix. New layout in tabs with light and dark themes. Model and scores unchanged."],
+  for (const [r, c] of [["D (this site)", "Whole-log mode run on a real Android log from the Loghub collection. A notebook that compares Sluice with a pretrained language model, prompted and fine-tuned with LoRA, on the same incidents. Model and scores unchanged."],
+    ["C", "The site became the front end of the API: extraction, log mining and SQL run on the server when it is up, with the in-tab model as the fallback and for the token view. A live database (PostgreSQL in the hosted set-up) logs requests and stores records people confirm or fix. New layout in tabs with light and dark themes. Model and scores unchanged."],
     ["B", "Whole-log mode with a relevance gate. Copy-head ablation run. Three seeds for the main fine-tuning settings, bootstrap intervals and a paired test against the baseline. The API now runs on a NumPy runtime with the same int8 weights as this page. The base model and its test scores are unchanged from revision A."],
     ["A", "Third training iteration: sampled component and device names. Final held-out set added and scored once."], ["Pre-release 2", "Fragment-composed training data, variable context length, token dropout. Kept in the runs table as base-iter2."], ["Pre-release 1", "Template-only training data. Kept in the runs table as base-iter1; the story is under Results, Training and ablation."]]) {
     const tr = rv.insertRow(); tr.insertCell().textContent = r; tr.insertCell().textContent = c;
@@ -1104,7 +1162,7 @@ async function loadLive(force = false) {
 }
 
 // ------------------------------------------------------------------ tabs, theme, figure links
-const VIEWS = { try: [], results: ["accuracy", "training", "finetune", "confidence", "size"], how: ["architecture", "fields"], data: ["evaluation", "live"], api: [], about: ["overview", "prior", "limits"] };
+const VIEWS = { try: [], results: ["accuracy", "training", "finetune", "confidence", "llm", "size"], how: ["architecture", "fields"], data: ["evaluation", "live"], api: [], about: ["overview", "prior", "limits"] };
 const LEGACY = { board: "try", features: "about", fields: "how/fields", specs: "results", figures: "results", detail: "how", database: "data", integration: "api", prior: "about/prior", limits: "about/limits" };
 
 function route() {
@@ -1183,6 +1241,9 @@ async function boot() {
     catch { $("sw-adapter").disabled = true; }
     setupBoard();
     const [S, runList, tlog] = await dataP;
+    renderLLM(await J("data/llm_comparison.json").catch(() => null));
+    const gh = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)\/?$/.exec(CFG.repo || "");
+    if (gh) $("colab-link").href = `https://colab.research.google.com/github/${gh[1]}/${gh[2]}/blob/main/notebooks/llm_comparison.ipynb`;
     const runs = Object.fromEntries(runList.map((r) => [r.run_id, { ...r, config: JSON.parse(r.config), metrics: JSON.parse(r.metrics) }]));
     const M = indexSummary(S);
     renderTables(S, M, runs, model);

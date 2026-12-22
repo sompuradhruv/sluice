@@ -175,6 +175,32 @@ thirty kinds; I chose mean-plus-max pooling after looking at held-out lines;
 with the audio adapter merged the held-out AUROC falls to
 {{raw:gate.audio.held_out.probe_auroc}}.
 
+**Has it ever seen a real log?**
+Once, and only one side of the question. I ran whole-log mode on the Android
+sample of the Loghub collection, a real framework log:
+{{raw:real-android.candidates}} warning and error lines, all from components
+outside my scope (ActivityManager, telephony, keyguard). The gate set aside
+{{raw:real-android.rejected}} of {{raw:real-android.candidates}}; the highest
+score was {{raw:real-android.max_relevance}} against a threshold of 0.72. So
+on real unrelated errors it does not raise false alarms. What that does not
+show is whether it finds real incidents: the sample has none, and my event
+list is my own invention. The honest next step is a few hundred labelled real
+incidents and a fine-tune.
+
+**Why train a tiny model instead of using an LLM?**
+Three reasons specific to this problem: logs are proprietary, so a model that
+runs on the device or on premises avoids sending them anywhere; a log file is
+millions of lines, so milliseconds per line on a CPU matter; and the output
+must be exact, which the copy mechanism and the constrained decoder guarantee.
+Then I measured the alternative rather than argue about it:
+`notebooks/llm_comparison.ipynb` prompts a small pretrained model and then
+fine-tunes it with LoRA on the same data, scored on the same incidents.
+Read the Results tab ("Against an LLM") before the interview and know the
+numbers. If the LLM wins on accuracy, say so, and say what it costs: hundreds
+of times the parameters, a GPU, and no guarantee against invented values
+without adding a constraint. If it loses, do not oversell it: it is one small
+model, one run.
+
 **Walk me through the architecture of the deployed system.**
 A static site on GitHub Pages, a FastAPI service on Render, PostgreSQL on
 Neon, all free tiers. The site calls the API for extraction, mining and SQL.
@@ -303,8 +329,10 @@ the evaluation as they are. Expect the event list to change.
 **What are the weaknesses?**
 Synthetic data; no pretraining; one incident per input, and whole-log mode
 reads one line at a time; greedy decoding; the base model trained once; the
-relevance gate fitted on synthetic "other" lines; the LLM side of the cascade
-not benchmarked. Say these before you are asked.
+relevance gate fitted on synthetic "other" lines; no real incident found by it
+yet, only real false alarms avoided; the LLM comparison is one small model and
+one run; the cascade not benchmarked end to end. Say these before you are
+asked.
 
 **Transformer basics they may probe:** scaled dot-product attention and why
 the √d; pre- vs post-layer-norm; why causal masking; what the key/value cache

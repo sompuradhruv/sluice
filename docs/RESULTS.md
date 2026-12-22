@@ -111,6 +111,20 @@ SELECT metrics FROM runs WHERE run_id = 'gate'
 SELECT metrics FROM runs WHERE run_id = 'mine'
 ```
 
+## Whole-log mode on a real Android log
+
+The 2,000-line Android sample of the Loghub collection (Zhu et al., ISSRE 2023; https://github.com/logpai/loghub), a real framework log from a phone. No line of it was used for training or for fitting the gate. 173 lines are at warning level or worse (15 distinct messages); 0 of them come from a camera, codec or display component. The gate set aside 173 and kept 0 (threshold 0.72, highest score 0.27); the decoder's own confidence reached 0.5 on 0 of them. This measures false alarms on real unrelated warnings and errors. It says nothing about finding real incidents, because the sample contains none. Reproduce with `python scripts/real_logs.py` (downloads the log; it is not redistributed here).
+
+| Component | Warning and error lines | Kept by the gate | Highest relevance |
+|---|---:|---:|---:|
+| ActivityManager | 127 | 0 | 0.27 |
+| PhoneInterfaceManager | 37 | 0 | 0.09 |
+| KeyguardUpdateMonitor | 9 | 0 | 0.00 |
+
+```sql
+SELECT metrics FROM runs WHERE run_id = 'real-android'
+```
+
 ## How far the held-out sets are from training
 
 Share of a held-out template's words (three letters or more) that occur in the training messages of the same event. An objective check that the final set was not written to be easier than development set B.

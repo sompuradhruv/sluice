@@ -104,7 +104,14 @@ function frame(g, W, H, m, { yTicks, yFmt, yLo, yHi, yLabel, xLabel }) {
 
 // groups: ["A","B"], series: [{name,color,values:[..]}]; values in 0..1 by default
 export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = (v) => pct(v, 0), labelSeries = 0, valueFmt = pct }) {
-  const m = { l: 44, r: 8, t: 18, b: 30 };
+  // on a narrow chart a group label wider than its band goes on two lines, split at the space nearest its middle
+  const room = (W - 52) / groups.length, wide = (s) => s.length * 6.3 > room - 6;
+  const lines = groups.map((gl) => {
+    if (!wide(gl) || !gl.includes(" ")) return [gl];
+    const cuts = [...gl.matchAll(/ /g)].map((x) => x.index), cut = cuts.reduce((a, b) => (Math.abs(b - gl.length / 2) < Math.abs(a - gl.length / 2) ? b : a));
+    return [gl.slice(0, cut), gl.slice(cut + 1)];
+  });
+  const m = { l: 44, r: 8, t: 18, b: lines.some((l) => l.length > 1) ? 44 : 30 };
   const f = frame(g, W, H, m, { yTicks: niceTicks(0, yHi, 4), yFmt, yLo: 0, yHi });
   const band = (f.x1 - f.x0) / groups.length, bw = Math.min(22, (band * 0.72) / series.length - 2);
   const labels = [];
@@ -127,7 +134,7 @@ export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = 
       hit.addEventListener("pointerleave", () => { bar.setAttribute("opacity", 1); tip(null); });
       if (si === labelSeries) labels.push([x + bw / 2, (hi != null ? f.Y(hi) : y) - 5, valueFmt(v)]);
     });
-    text(g, cx, f.y0 + 17, gl, { "text-anchor": "middle", fill: T.ink });
+    lines[gi].forEach((part, k) => text(g, cx, f.y0 + 17 + 14 * k, part, { "text-anchor": "middle", fill: T.ink }));
   });
   // value labels last and with a surface halo, so a taller neighbouring bar cannot cover them
   for (const [x, y, s] of labels) text(g, x, y, s, { "text-anchor": "middle", fill: T.ink, "font-weight": 600, "font-size": 11, stroke: T.surface, "stroke-width": 3, "paint-order": "stroke", "stroke-linejoin": "round" });

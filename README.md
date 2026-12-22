@@ -79,6 +79,19 @@ confidence manages 0.7776). On generated
 90.3% precision and 91.8% recall, and
 71.6% of labelled incidents come back with every field right.
 
+On real data: the 2000-line Android sample of the
+[Loghub](https://github.com/logpai/loghub) collection has
+173 warning and error lines, none from a camera,
+codec or display component, and the gate set aside
+173 of them. That is evidence about false alarms on
+real logs only; the sample contains no incident to find.
+
+Against a pretrained LLM: [`notebooks/llm_comparison.ipynb`](https://colab.research.google.com/github/sompuradhruv/sluice/blob/main/notebooks/llm_comparison.ipynb)
+prompts and then LoRA-fine-tunes a small open model (Qwen2.5-0.5B-Instruct,
+with Hugging Face `transformers` and `peft`) on the same data in Google Colab
+and scores it on the same incidents. Its numbers appear on the site (Results → Against an
+LLM) and in [docs/RESULTS.md](docs/RESULTS.md) once it has been run.
+
 It took three training iterations to get here, each driven by reading failures
 in the database and each fixing the data rather than the model. The full
 account, the sweep and the ablations are in [docs/RESULTS.md](docs/RESULTS.md)
@@ -125,7 +138,8 @@ sluice/       schema, tokenizer, data generator, model, constrained decoder, tra
 web/          the site: index.html, app.js, charts.js, engine.js (JS runtime), config.js, fonts,
               model.json, adapter, data
 tests/        pytest suite and the JavaScript parity check
-scripts/      build_data.py, run_experiments.sh, make_results.py, configure_site.py, smoke_api.py
+scripts/      build_data.py, run_experiments.sh, make_results.py, real_logs.py, configure_site.py, smoke_api.py
+notebooks/    llm_comparison.ipynb: Sluice against a prompted and a LoRA-fine-tuned pretrained LLM (Colab, free GPU)
 render.yaml   the API as a free Render web service;  .github/workflows/  CI and GitHub Pages
 
 The running system has three parts: the site (static files, `web/`), the API
@@ -149,13 +163,18 @@ docs/         design, literature survey, results, deployment
   little of it (40.2% on the free-paraphrase set;
   [per-template results](docs/RESULTS.md#held-out-templates)). Those are what
   the confidence threshold and the LLM cascade are for.
-* The large-LLM side of the cascade is implemented and unit-tested against a
-  stub, not benchmarked.
+* The comparison with a pretrained LLM (`notebooks/llm_comparison.ipynb`) is
+  one small model, one fine-tuning run and 300 incidents per test set. The
+  cascade that escalates low-confidence inputs to an LLM is unit-tested against
+  a stub, not benchmarked end to end.
 * The relevance gate was fitted on synthetic lines from about thirty kinds of
   unrelated error. On held-out wording it keeps
   85.3% of incidents and rejects
   81.3% of unrelated lines. Whole-log
-  output is a shortlist, not a verdict.
+  output is a shortlist, not a verdict. On a real Android log it kept
+  0 of 173 unrelated
+  warning and error lines, but that log holds no multimedia incident, so
+  finding incidents in real logs is unmeasured.
 * The base model and the no-copy ablation were each trained once. Three seeds
   were run for the main fine-tuning settings only; the intervals in the tables
   cover sampling of test incidents, not retraining.

@@ -10,3 +10,4 @@ artifacts/full-ft.pt
 .DS_Store
 artifacts/adapters/*-s[0-9].pt
 artifacts/live.db
+artifacts/external/

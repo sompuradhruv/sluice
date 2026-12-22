@@ -222,6 +222,35 @@ ORDER BY CASE m.run_id WHEN 'base' THEN 0 WHEN 'baseline' THEN 1 WHEN 'base-unco
                 "unrelated components in held-out wording (`Generator.log_file`). Every line at warning level or worse goes through the model alone; the gate decides whether its record is reported. "
                 "*Found and exact* is the end-to-end figure: the share of labelled incidents that were reported with every field right.")
 
+    ra = RUNS.get("real-android", {}).get("metrics")
+    if ra and ra.get("candidates"):
+        section("Whole-log mode on a real Android log", md_table(["Component", "Warning and error lines", "Kept by the gate", "Highest relevance"],
+                [[c["component"], c["lines"], c["kept"], f"{c['max_relevance']:.2f}"] for c in ra["components"]]),
+                "SELECT metrics FROM runs WHERE run_id = 'real-android'",
+                f"The {ra['lines']:,}-line Android sample of the Loghub collection (Zhu et al., ISSRE 2023; https://github.com/logpai/loghub), a real framework log from a phone. "
+                f"No line of it was used for training or for fitting the gate. {ra['candidates']} lines are at warning level or worse ({ra['distinct_messages']} distinct messages); "
+                f"{ra['in_scope_candidates']} of them come from a camera, codec or display component. The gate set aside {ra['rejected']} and kept {ra['kept']} "
+                f"(threshold {ra['threshold']:.2f}, highest score {ra['max_relevance']:.2f}); the decoder's own confidence reached 0.5 on {ra['confidence_at_least_half']} of them. "
+                "This measures false alarms on real unrelated warnings and errors. It says nothing about finding real incidents, because the sample contains none. "
+                "Reproduce with `python scripts/real_logs.py` (downloads the log; it is not redistributed here).")
+
+    llm_path = ROOT / "web" / "data" / "llm_comparison.json"
+    llm = json.loads(llm_path.read_text()) if llm_path.exists() else {}
+    if llm.get("status") == "ok":
+        rows = []
+        for sp, name in SETS:
+            x = llm["splits"].get(sp)
+            if x:
+                d = x["finetuned_minus_sluice"]
+                rows.append([name, pct(x["sluice"]["exact"][0]), pct(x["baseline"]["exact"][0]), pct(x["llm_prompted"]["exact"]), pct(x["llm_finetuned"]["exact"]),
+                             f"{pts(d['diff'])} ({pts(d['diff_lo'])} to {pts(d['diff_hi'])})", pct(x["llm_finetuned"]["invented"])])
+        section("Against a pretrained LLM", md_table(["Test set", "Sluice", "Baseline", "LLM, prompted", "LLM, fine-tuned", "Fine-tuned LLM minus Sluice, points", "Invented values, fine-tuned LLM"], rows),
+                "web/data/llm_comparison.json (written by notebooks/llm_comparison.ipynb)",
+                f"{llm['model']} ({llm['model_params'] / 1e6:.0f} M parameters), prompted with the schema and two examples, then fine-tuned with a rank-{llm['lora']['rank']} LoRA adapter "
+                f"({llm['lora']['trainable_params']:,} trainable parameters) on {llm['n_train']:,} training incidents for {llm['epochs']} epoch: {llm['train_minutes']} minutes on a {llm['gpu']}. "
+                f"{llm['n_eval']} incidents per test set, the same ones for every system; the difference is paired, with a 95% bootstrap interval. The LLM decodes without a schema constraint. "
+                f"One incident: {llm['single_request_ms_gpu']} ms on the GPU for the LLM, {llm['sluice_cpu_ms']} ms on the same machine's CPU for Sluice. Measured {llm['date']}; one fine-tuning run.")
+
     import re
     from sluice import datagen as dg
     words = lambda t: {w for w in re.findall(r"[a-z]{3,}", re.sub(r"\{\w+\}", " ", t).lower())}
