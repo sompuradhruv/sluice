@@ -1,10 +1,18 @@
-// Small SVG chart kit for the datasheet figures: grouped bars, dumbbell rows, lines, scatter, paired histograms.
+// Small SVG chart kit for the figures: grouped bars, dumbbell rows, lines, scatter, paired histograms.
 // Fixed mark specs: bars <= 22px with a rounded data end, 2px lines, 9px ringed markers, hairline grid,
 // legend for two or more series, hover tooltip on every mark, numbers repeated in a table below.
 
 const NS = "http://www.w3.org/2000/svg";
-const INK = "#14201B", INK2 = "#51605A", GRID = "#E2E8E3", AXIS = "#B4BFB8", SURFACE = "#FFFFFF";
+// Colours come from the page's CSS variables, so the two themes each get their own validated steps.
+// T: inks and surfaces; C: the four categorical series colours, always assigned in this order.
+export const T = { ink: "#10161D", ink2: "#4A5564", grid: "#E9EDF1", axis: "#BCC5D0", surface: "#FFFFFF", font: "Geist, system-ui, sans-serif" };
 export const C = { s1: "#0b7a5c", s2: "#3a6fd8", s3: "#d9622b", s4: "#8a5cd6" };
+// Re-read the theme from CSS.  Figures bake colours in when drawn, so the page redraws them after calling this.
+export function readTheme() {
+  const css = getComputedStyle(document.documentElement), v = (n, d) => css.getPropertyValue(n).trim() || d;
+  Object.assign(T, { ink: v("--ink", T.ink), ink2: v("--ink-2", T.ink2), grid: v("--grid", T.grid), axis: v("--axis", T.axis), surface: v("--surface", T.surface) });
+  Object.assign(C, { s1: v("--s1", C.s1), s2: v("--s2", C.s2), s3: v("--s3", C.s3), s4: v("--s4", C.s4) });
+}
 
 function svg(tag, attrs = {}, parent) {
   const e = document.createElementNS(NS, tag);
@@ -13,7 +21,7 @@ function svg(tag, attrs = {}, parent) {
   return e;
 }
 function text(parent, x, y, s, attrs = {}) {
-  const t = svg("text", { x, y, "font-size": 11.5, fill: INK2, "font-family": "Archivo, Helvetica Neue, Arial, sans-serif", ...attrs }, parent);
+  const t = svg("text", { x, y, "font-size": 11.5, fill: T.ink2, "font-family": T.font, ...attrs }, parent);
   t.textContent = s;
   return t;
 }
@@ -35,6 +43,7 @@ const niceTicks = (lo, hi, n = 5) => {
 // Creates the figure shell and re-draws on resize.  draw(ctx) gets {g, W, H, tip(evt, html)}.
 export function figure(host, { num, title, caption, legend, table, height = 270, draw }) {
   const fig = html("figure", "fig", host);
+  fig.id = `fig-${num}`;
   const plot = html("div", "plot", fig);
   if (legend && legend.length > 1) {
     const lg = html("div", "legend", plot);
@@ -85,10 +94,10 @@ function frame(g, W, H, m, { yTicks, yFmt, yLo, yHi, yLabel, xLabel }) {
   const x0 = m.l, x1 = W - m.r, y0 = H - m.b, y1 = m.t;
   const Y = (v) => y0 - ((v - yLo) / (yHi - yLo)) * (y0 - y1);
   for (const t of yTicks) {
-    svg("line", { x1: x0, x2: x1, y1: Y(t), y2: Y(t), stroke: t === yLo ? AXIS : GRID, "stroke-width": 1 }, g);
+    svg("line", { x1: x0, x2: x1, y1: Y(t), y2: Y(t), stroke: t === yLo ? T.axis : T.grid, "stroke-width": 1 }, g);
     text(g, x0 - 7, Y(t) + 4, yFmt(t), { "text-anchor": "end", style: "font-variant-numeric:tabular-nums" });
   }
-  if (yLabel) text(g, x0 - m.l + 2, y1 - 10, yLabel, { fill: INK2, "font-size": 11 });
+  if (yLabel) text(g, x0 - m.l + 2, y1 - 10, yLabel, { fill: T.ink2, "font-size": 11 });
   if (xLabel) text(g, (x0 + x1) / 2, H - 4, xLabel, { "text-anchor": "middle", "font-size": 11 });
   return { x0, x1, y0, y1, Y };
 }
@@ -109,7 +118,7 @@ export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = 
       const bar = svg("path", { d, fill: s.color }, g);
       const lo = s.lo?.[gi], hi = s.hi?.[gi], cxb = x + bw / 2;
       if (lo != null && hi != null) {  // interval whisker: a surface-coloured halo under an ink line, so it reads on the bar and above it
-        for (const [stroke, w] of [[SURFACE, 4], [INK, 1.5]]) {
+        for (const [stroke, w] of [[T.surface, 4], [T.ink, 1.5]]) {
           svg("path", { d: `M${cxb},${f.Y(lo)}V${f.Y(hi)}M${cxb - 3.5},${f.Y(hi)}h7M${cxb - 3.5},${f.Y(lo)}h7`, stroke, "stroke-width": w, fill: "none", "stroke-linecap": "round" }, g);
         }
       }
@@ -118,10 +127,10 @@ export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = 
       hit.addEventListener("pointerleave", () => { bar.setAttribute("opacity", 1); tip(null); });
       if (si === labelSeries) labels.push([x + bw / 2, (hi != null ? f.Y(hi) : y) - 5, valueFmt(v)]);
     });
-    text(g, cx, f.y0 + 17, gl, { "text-anchor": "middle", fill: INK });
+    text(g, cx, f.y0 + 17, gl, { "text-anchor": "middle", fill: T.ink });
   });
   // value labels last and with a surface halo, so a taller neighbouring bar cannot cover them
-  for (const [x, y, s] of labels) text(g, x, y, s, { "text-anchor": "middle", fill: INK, "font-weight": 600, "font-size": 11, stroke: SURFACE, "stroke-width": 3, "paint-order": "stroke", "stroke-linejoin": "round" });
+  for (const [x, y, s] of labels) text(g, x, y, s, { "text-anchor": "middle", fill: T.ink, "font-weight": 600, "font-size": 11, stroke: T.surface, "stroke-width": 3, "paint-order": "stroke", "stroke-linejoin": "round" });
 }
 
 // rows: [{label, a, b}] values 0..1; two systems per row joined by a line
@@ -129,14 +138,14 @@ export function dumbbell({ g, W, H, tip }, { rows, a, b, lo = 0, hi = 1 }) {
   const m = { l: 62, r: 14, t: 8, b: 26 }, x0 = m.l, x1 = W - m.r;
   const X = (v) => x0 + ((v - lo) / (hi - lo)) * (x1 - x0), rh = (H - m.t - m.b) / rows.length;
   for (const t of niceTicks(lo, hi, 5)) {
-    svg("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, stroke: GRID }, g);
+    svg("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, stroke: T.grid }, g);
     text(g, X(t), H - m.b + 15, pct(t, 0), { "text-anchor": "middle" });
   }
   rows.forEach((r, i) => {
     const y = m.t + rh * (i + 0.5);
-    text(g, x0 - 10, y + 4, r.label, { "text-anchor": "end", fill: INK, "font-family": "Martian Mono, ui-monospace, monospace", "font-size": 11 });
-    if (r.a != null && r.b != null) svg("line", { x1: X(r.a), x2: X(r.b), y1: y, y2: y, stroke: AXIS, "stroke-width": 2 }, g);
-    for (const [v, s] of [[r.b, b], [r.a, a]]) if (v != null) svg("circle", { cx: X(v), cy: y, r: 5, fill: s.color, stroke: SURFACE, "stroke-width": 2 }, g);
+    text(g, x0 - 10, y + 4, r.label, { "text-anchor": "end", fill: T.ink, "font-family": "Martian Mono, ui-monospace, monospace", "font-size": 11 });
+    if (r.a != null && r.b != null) svg("line", { x1: X(r.a), x2: X(r.b), y1: y, y2: y, stroke: T.axis, "stroke-width": 2 }, g);
+    for (const [v, s] of [[r.b, b], [r.a, a]]) if (v != null) svg("circle", { cx: X(v), cy: y, r: 5, fill: s.color, stroke: T.surface, "stroke-width": 2 }, g);
     const hit = svg("rect", { x: 0, y: y - rh / 2, width: W, height: rh, fill: "transparent" }, g);
     hit.addEventListener("pointermove", (e) => tip(e, [r.label + (r.n ? ` (${r.n} labelled)` : ""), `${a.name}: ${pct(r.a)}`, `${b.name}: ${pct(r.b)}`]));
     hit.addEventListener("pointerleave", () => tip(null));
@@ -155,7 +164,7 @@ export function lines({ g, W, H, tip }, { series, refs = [], xLog = false, xFmt 
   for (const t of xTicks || [...new Set(xs)].sort((a, b) => a - b)) text(g, X(t), f.y0 + 15, xFmt(t), { "text-anchor": "middle", style: "font-variant-numeric:tabular-nums" });
   const ends = [];
   for (const r of refs) {
-    svg("line", { x1: f.x0, x2: f.x1, y1: f.Y(r.y), y2: f.Y(r.y), stroke: INK2, "stroke-width": 1.5, "stroke-dasharray": "6 4" }, g);
+    svg("line", { x1: f.x0, x2: f.x1, y1: f.Y(r.y), y2: f.Y(r.y), stroke: T.ink2, "stroke-width": 1.5, "stroke-dasharray": "6 4" }, g);
     ends.push({ y: f.Y(r.y), s: { name: r.name }, v: r.y, ref: true });
   }
   for (const s of series) {
@@ -165,18 +174,18 @@ export function lines({ g, W, H, tip }, { series, refs = [], xLog = false, xFmt 
     for (const p of s.points) if (p.lo != null && p.hi != null && p.hi > p.lo) {  // spread over repeated runs
       svg("path", { d: `M${X(p.x)},${f.Y(p.lo)}V${f.Y(p.hi)}M${X(p.x) - 4},${f.Y(p.hi)}h8M${X(p.x) - 4},${f.Y(p.lo)}h8`, stroke: s.color, "stroke-width": 1.5, fill: "none", "stroke-linecap": "round" }, g);
     }
-    if (markers) for (const p of s.points) svg("circle", { cx: X(p.x), cy: f.Y(p.y), r: 4.5, fill: s.color, stroke: SURFACE, "stroke-width": 2 }, g);
-    else svg("circle", { cx: X(last.x), cy: f.Y(last.y), r: 4.5, fill: s.color, stroke: SURFACE, "stroke-width": 2 }, g);
+    if (markers) for (const p of s.points) svg("circle", { cx: X(p.x), cy: f.Y(p.y), r: 4.5, fill: s.color, stroke: T.surface, "stroke-width": 2 }, g);
+    else svg("circle", { cx: X(last.x), cy: f.Y(last.y), r: 4.5, fill: s.color, stroke: T.surface, "stroke-width": 2 }, g);
     ends.push({ y: f.Y(last.y), s, v: last.y });
   }
   if (endLabels) {  // nudge end labels apart
     ends.sort((a, b) => a.y - b.y);
     for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 13) ends[i].y = ends[i - 1].y + 13;
-    for (const e of ends) text(g, f.x1 + 6, e.y + 4, `${e.s.short || e.s.name} ${pct(e.v)}`, { fill: e.ref ? INK2 : INK, "font-size": 11, "font-weight": e.ref ? 400 : 600 });
+    for (const e of ends) text(g, f.x1 + 6, e.y + 4, `${e.s.short || e.s.name} ${pct(e.v)}`, { fill: e.ref ? T.ink2 : T.ink, "font-size": 11, "font-weight": e.ref ? 400 : 600 });
   }
   // hover: nearest x across all series
   const hit = svg("rect", { x: f.x0, y: f.y1, width: f.x1 - f.x0, height: f.y0 - f.y1, fill: "transparent" }, g);
-  const cross = svg("line", { y1: f.y1, y2: f.y0, stroke: INK2, "stroke-width": 1, opacity: 0 }, g);
+  const cross = svg("line", { y1: f.y1, y2: f.y0, stroke: T.ink2, "stroke-width": 1, opacity: 0 }, g);
   const allX = [...new Set(xs)];
   hit.addEventListener("pointermove", (e) => {
     const r = g.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W;
@@ -195,13 +204,13 @@ export function scatter({ g, W, H, tip }, { points, color, xLabel, xFmt = (v) =>
   const X = (v) => f.x0 + 10 + v * (f.x1 - f.x0 - 20);
   for (const t of [0, 0.25, 0.5, 0.75, 1]) text(g, X(t), f.y0 + 15, xFmt(t), { "text-anchor": "middle" });
   for (const p of points) {
-    const cx = X(p.x), cy = f.Y(p.y), base = { fill: p.color || color, "fill-opacity": 0.88, stroke: SURFACE, "stroke-width": 1.5 };
+    const cx = X(p.x), cy = f.Y(p.y), base = { fill: p.color || color, "fill-opacity": 0.88, stroke: T.surface, "stroke-width": 1.5 };
     const c = p.shape === "square" ? svg("rect", { x: cx - 4.5, y: cy - 4.5, width: 9, height: 9, ...base }, g)
       : p.shape === "triangle" ? svg("path", { d: `M${cx},${cy - 6}L${cx + 5.5},${cy + 4}H${cx - 5.5}Z`, ...base }, g)
       : svg("circle", { cx, cy, r: 5, ...base }, g);
     const hit = svg("circle", { cx: X(p.x), cy: f.Y(p.y), r: 12, fill: "transparent" }, g);
-    hit.addEventListener("pointermove", (e) => { c.setAttribute("fill-opacity", 1); c.setAttribute("stroke", INK); tip(e, p.tip); });
-    hit.addEventListener("pointerleave", () => { c.setAttribute("fill-opacity", 0.88); c.setAttribute("stroke", SURFACE); tip(null); });
+    hit.addEventListener("pointermove", (e) => { c.setAttribute("fill-opacity", 1); c.setAttribute("stroke", T.ink); tip(e, p.tip); });
+    hit.addEventListener("pointerleave", () => { c.setAttribute("fill-opacity", 0.88); c.setAttribute("stroke", T.surface); tip(null); });
   }
 }
 
@@ -215,10 +224,10 @@ export function histPair({ g, W, H, tip }, { rows, threshold, xLabel, thresholdL
   rows.forEach((r, ri) => {
     const y1 = m.t + ri * (ph + gap), y0 = y1 + ph, Y = (v) => y0 - (v / yHi) * ph, n = r.bins.length, bw = (x1 - x0) / n;
     for (const t of [0, yHi / 2, yHi]) {
-      svg("line", { x1: x0, x2: x1, y1: Y(t), y2: Y(t), stroke: t === 0 ? AXIS : GRID }, g);
+      svg("line", { x1: x0, x2: x1, y1: Y(t), y2: Y(t), stroke: t === 0 ? T.axis : T.grid }, g);
       text(g, x0 - 7, Y(t) + 4, pct(t, 0), { "text-anchor": "end", style: "font-variant-numeric:tabular-nums" });
     }
-    text(g, x0 + 6, y1 + 3, r.name, { fill: INK, "font-weight": 600 });
+    text(g, x0 + 6, y1 + 3, r.name, { fill: T.ink, "font-weight": 600 });
     r.bins.forEach((v, i) => {
       if (!v) return;
       const x = x0 + i * bw + 1, w = bw - 2, y = Y(v), h = Math.max(y0 - y, 1.5), rad = Math.min(3, h, w / 2);
@@ -229,8 +238,8 @@ export function histPair({ g, W, H, tip }, { rows, threshold, xLabel, thresholdL
     });
   });
   if (threshold != null) {
-    svg("line", { x1: X(threshold), x2: X(threshold), y1: m.t - 6, y2: H - m.b, stroke: INK, "stroke-width": 1.5, "stroke-dasharray": "5 3" }, g);
-    text(g, X(threshold) - 6, m.t - 8, `${thresholdLabel} ${threshold.toFixed(2)}`, { "text-anchor": "end", fill: INK, "font-size": 11 });
+    svg("line", { x1: X(threshold), x2: X(threshold), y1: m.t - 6, y2: H - m.b, stroke: T.ink, "stroke-width": 1.5, "stroke-dasharray": "5 3" }, g);
+    text(g, X(threshold) - 6, m.t - 8, `${thresholdLabel} ${threshold.toFixed(2)}`, { "text-anchor": "end", fill: T.ink, "font-size": 11 });
   }
   for (const t of [0, 0.25, 0.5, 0.75, 1]) text(g, X(t), H - m.b + 15, t.toFixed(2).replace(/0$/, "").replace(/\.$/, ""), { "text-anchor": "middle" });
   if (xLabel) text(g, (x0 + x1) / 2, H - 4, xLabel, { "text-anchor": "middle", "font-size": 11 });

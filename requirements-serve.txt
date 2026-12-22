@@ -3,3 +3,6 @@ numpy>=1.26
 fastapi>=0.110
 uvicorn>=0.29
 pydantic>=2.6
+# the live database (request log, corrections): PostgreSQL through SQLAlchemy, SQLite when no DATABASE_URL is set
+sqlalchemy>=2.0
+psycopg[binary]>=3.1

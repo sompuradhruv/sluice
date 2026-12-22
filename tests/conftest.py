@@ -1,3 +1,12 @@
+
+# Tests must never write to a real live database: drop any configured PostgreSQL URL and send the
+# request log and corrections of every API call made by the suite to a throwaway SQLite file.
+import os as _os
+import tempfile as _tempfile
+
+_os.environ.pop("DATABASE_URL", None)
+_os.environ["SLUICE_LIVE_DB"] = _os.path.join(_tempfile.mkdtemp(prefix="sluice-test-live-"), "live.db")
+
 import sys
 from pathlib import Path
 

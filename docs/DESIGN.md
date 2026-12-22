@@ -242,10 +242,28 @@ tokenizer, the schema and the gate), is read by two runtimes besides PyTorch:
   (`api.py`) and one `Extractor` are shared by REST, MCP, LangChain and the
   CLI. Serving therefore needs numpy, fastapi and uvicorn, not PyTorch: it
   starts in about a second and fits a free 512 MB instance with room to spare.
-* **Hosting**: the site is static files on GitHub Pages, so it loads at once
-  and never sleeps; the API is a free Render web service that does. The page
-  works without the API and shows it as a live comparison when it answers
-  (`docs/DEPLOY.md`).
+* **The site is the API's front end.** When the API answers, extraction,
+  whole-log mining and SQL go to it; the JavaScript runtime draws the token
+  view and takes over completely while the API is asleep or absent. The site
+  is static files on GitHub Pages, so it loads at once and never sleeps; the
+  API is a free Render web service that does (`docs/DEPLOY.md`).
+* **Two databases.** The evaluation database (SQLite, in the repository) is
+  read-only at run time and served through `POST /sql` with a time limit. The
+  live database (`live.py`) is written by the API: a `requests` table with one
+  row per call (endpoint, event type found, confidence, relevance, model
+  time; no column can hold request text) and a `corrections` table for records
+  people confirm or fix on the site. A correction is accepted only if it
+  satisfies the schema and every copied value occurs in its text, the same
+  check the decoder enforces, and the model's own answer is recomputed on the
+  server rather than trusted from the client. It is PostgreSQL in the hosted
+  set-up and SQLite locally, through SQLAlchemy Core; the tests run the same
+  statements on both. `python -m sluice.cli feedback pull` copies corrections
+  into the training database as the split `feedback`, which closes the loop
+  from deployment back to data.
+* **A public write endpoint needs limits.** Thirty corrections per address
+  per hour, 2,000 characters of text, a cap of 5,000 rows, and the request
+  log keeps the newest 20,000 rows. Extraction never depends on the live
+  database: if it is unreachable the API answers and logs nothing.
 * **Adapters** ship as low-rank factors and are merged at load.
 
 ## 10. What I would do next

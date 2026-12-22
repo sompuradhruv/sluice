@@ -29,6 +29,8 @@ def main(argv=None):
     mn.add_argument("--all", action="store_true", help="include lines the relevance gate rejected")
     q = sub.add_parser("db", help="run a read-only SQL query on the evaluation database")
     q.add_argument("sql")
+    fb = sub.add_parser("feedback", help="corrections collected by the live API (reads the database named by DATABASE_URL)")
+    fb.add_argument("action", choices=["export", "pull"], help="export: print them as JSON lines; pull: add them to the training database as split 'feedback'")
     sv = sub.add_parser("serve", help="start the REST API and the site")
     sv.add_argument("--port", type=int, default=7860)
     a = ap.parse_args(argv)
@@ -61,6 +63,26 @@ def main(argv=None):
         print("\t".join(res["columns"]))
         for row in res["rows"]:
             print("\t".join(str(x) for x in row))
+    elif a.cmd == "feedback":
+        from .live import LiveDB
+        rows = LiveDB().export_corrections()
+        if a.action == "export":
+            for r in rows:
+                print(json.dumps(r))
+        else:
+            from . import db
+            from .tokenizer import Tokenizer
+            tok = Tokenizer.load(db.DEFAULT_DB.parent / "tokenizer.json")
+            con = db.connect()
+            have = {t for (t,) in con.execute("SELECT template FROM samples WHERE split = 'feedback'")}
+            new = [r for r in rows if f"feedback/{r['id']}" not in have]
+            for r in new:
+                rec = r["corrected"]
+                con.execute("INSERT INTO samples(split, subsystem, event, format, template, is_ood, is_noisy, distractors, n_tokens, text, label, dataset_version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                            ("feedback", rec.get("sub", ""), rec.get("evt", ""), "user", f"feedback/{r['id']}", 1, 0, max(0, r["text"].count("\n")),
+                             len(tok.encode(r["text"])[0]), r["text"], json.dumps(rec), "feedback"))
+            con.commit()
+            print(f"{len(rows)} corrections in the live database, {len(new)} new; split 'feedback' now holds {len(have) + len(new)} samples", file=sys.stderr)
     else:
         import uvicorn
         uvicorn.run("sluice.api:app", host="0.0.0.0", port=a.port)

@@ -11,3 +11,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.11"
+      # The live database (request log and corrections).  Render asks for the value when the Blueprint is
+      # first created: paste the PostgreSQL connection string (docs/DEPLOY.md, step 4).  It is never stored in
+      # this repository.  Without it the API still runs and keeps the live tables in a file that is lost on restart.
+      - key: DATABASE_URL
+        sync: false

@@ -41,6 +41,14 @@ def check(base: str) -> None:
     assert "evt" in s["enums"]
     q = call(base, "/sql", {"sql": "SELECT COUNT(*) FROM samples"})
     print(f"sql      ok: {q['rows'][0][0]:,} samples in the evaluation database")
+    time.sleep(1.0)   # the request log is written just after each response
+    lv = call(base, "/live/stats")
+    if lv.get("available"):
+        kind = "PostgreSQL (kept across restarts)" if lv["persistent"] else "SQLite file (lost when the service restarts)"
+        print(f"live db  ok: {kind}; {lv['requests']['total']:,} requests logged, {lv['corrections']['total']:,} saved records")
+        assert lv["requests"]["total"] >= 3, "the calls above should be in the request log"
+    else:
+        print(f"live db  NOT REACHABLE: configured as {lv.get('kind')}; check DATABASE_URL.  Extraction works without it.")
 
 
 def main():

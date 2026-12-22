@@ -37,9 +37,11 @@ your answers is the one thing that reliably sinks a candidate.
 > up, I add their subsystem with a {{kb:lora-ff-r8.update_bytes_fp32}} kB LoRA
 > adapter instead of retraining. It also reads whole log files: a small probe
 > on the encoder decides which error lines are incidents it knows and which
-> belong to someone else. Everything I measured is in one SQLite database, and
-> the site, which I host myself on GitHub Pages with the API on Render, lets
-> you query it.
+> belong to someone else. Everything I measured is in one SQLite database
+> that the site lets you query. The site is the front end of an API I
+> deployed, with a PostgreSQL database behind it that logs requests and
+> collects the records people confirm or fix, so corrections flow back into
+> the training data.
 
 ## How it maps to the job description
 
@@ -173,6 +175,34 @@ thirty kinds; I chose mean-plus-max pooling after looking at held-out lines;
 with the audio adapter merged the held-out AUROC falls to
 {{raw:gate.audio.held_out.probe_auroc}}.
 
+**Walk me through the architecture of the deployed system.**
+A static site on GitHub Pages, a FastAPI service on Render, PostgreSQL on
+Neon, all free tiers. The site calls the API for extraction, mining and SQL.
+The API runs the exported int8 model in NumPy and writes one row per request
+to a `requests` table (event type, scores, timing; there is no column for the
+text, by design) and stores confirmed or corrected records in a `corrections`
+table. I chose to keep a JavaScript copy of the model in the site for two
+reasons: the token-level view needs attention weights the API does not
+return, and a free instance sleeps, so the page must still work in the
+minute it takes to wake. Tests hold the two runtimes to the same tokens.
+
+**Why two databases, and why not just SQLite?**
+Different jobs. The evaluation database is a fixed artefact of the
+experiments: it ships in the repository, is opened read-only, and SQLite is
+the right tool. The live database is written at run time by a service whose
+disk is wiped on every restart, so it has to live somewhere else; a managed
+PostgreSQL is the standard answer. The code goes through SQLAlchemy Core, so
+the same statements run on SQLite for local work, and the test suite runs
+them on both.
+
+**Your feedback endpoint is public. What stops someone filling it with junk?**
+A record is stored only if it passes the same check the decoder enforces:
+legal enum values, the event belongs to the subsystem, every copied value
+occurs in the text. Beyond that: a rate limit per address, a length limit,
+and a hard cap on rows. Corrections are not shown to other visitors; I
+export and review them before they become training data. What I would add
+for real use: authentication, and review tooling.
+
 **Why does the API not use PyTorch?**
 Serving needs a forward pass, not autograd. `runtime_np.py` runs the exported
 int8 weights in NumPy with a key/value cache, a test holds it to PyTorch's
@@ -283,21 +313,29 @@ warm-up and cosine decay; why AdamW; what gradient clipping protects against.
 
 ## A three-minute demo
 
-1. Open the site. The board already shows an extraction.
+Open the site a few minutes early so the API is awake (the pill at the top
+right says "API online").
+
+1. **Try it.** An extraction is already on screen. Point at the line under
+   it: "Answered by the API server; the model in this tab gives the same
+   record and draws the token view."
 2. Change the error code and the device name in the log, press Extract.
    "Values are copied, not recalled."
-3. Flip the schema constraint off on a held-out example until something goes
-   red. "This is what the raw model wanted to write; the decoder stops it."
-4. Pick an audio example with the adapter off (wrong), flip the adapter on
-   (right). "{{kb:lora-ff-r8.update_bytes_fp32}} kB, merged in the browser."
-5. Switch the board to "Whole log file", load the sample log. "400 lines,
-   about a hundred warnings and errors, most of them other components'. The
-   label check column shows what it found, what it missed and its false
-   alarms." Click a row to open that line on the board.
-6. Scroll to the database, run "Confident but wrong". "I can show you my
-   failures."
-7. Section 9.1: "The page runs without a server. This is the same model
-   behind an API I deployed; send it the board's input and the two agree."
+3. Switch the schema constraint off on a held-out example until something
+   goes red. "This is what the raw model wanted to write; the decoder stops
+   it."
+4. Pick an audio example with the adapter off (wrong), switch the adapter on
+   (right). "{{kb:lora-ff-r8.update_bytes_fp32}} kB on top of frozen weights."
+5. "No, fix it": change a field and save. "That correction is validated
+   against the schema and the text, stored in PostgreSQL, and one command
+   pulls it into the training set."
+6. "Whole log file", load the sample log. "400 lines, about a hundred
+   warnings and errors, most of them other components'. The label check
+   column shows what it found, what it missed and its false alarms."
+7. **Data → Live database.** "Every request I just made is here, without its
+   text. And here is the correction." Then **Evaluation database**, run
+   "Confident but wrong". "I can show you my failures."
+8. **Results** if they want numbers; **How it works** for the diagram.
 
 ## Make it yours: changes worth an evening each
 

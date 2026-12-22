@@ -1,9 +1,10 @@
 # Sluice
 
 **Mines raw multimedia-pipeline logs into structured incident records, with a
-{{params_m}} M-parameter transformer that runs in a browser tab.**
+{{params_m}} M-parameter transformer written and trained from scratch, served by
+a small API with a database behind it.**
 
-> Live demo: _add your site address here, e.g._ `https://YOUR-GITHUB-USER.github.io/sluice/` &nbsp;·&nbsp; hosting steps: [docs/DEPLOY.md](docs/DEPLOY.md)
+> Live demo: <https://sompuradhruv.github.io/sluice/> &nbsp;·&nbsp; hosting steps: [docs/DEPLOY.md](docs/DEPLOY.md)
 
 ```
 <3>[ 5739.303916] exynos-is: sensor imx766 i2c transfer failed on bus 2 rc=-110
@@ -27,6 +28,7 @@ and errors that belong to other components.
 | **Structured output** | A state machine constrains decoding to the record schema and, for copied fields, to spans of the input (`sluice/constrain.py`). Output is always valid; values cannot be invented. |
 | **Fine-tuning** | LoRA adapters for onboarding a new subsystem, with a sweep over rank, placement, learning rate and label budget, compared against full fine-tuning and measured for forgetting (`sluice/finetune.py`). |
 | **Database** | One SQLite file holds the labelled data, every run's config and metrics, per-sample predictions and training curves. Reported numbers are SQL views over it (`sluice/schema.sql`). |
+| **Live data** | The API logs each request (event type, scores, timing; never the text) and stores records people confirm or fix on the site, validated against the schema and the text. PostgreSQL through SQLAlchemy, SQLite locally; tests run on both (`sluice/live.py`). |
 | **Whole-log mode** | A linear probe on the frozen encoder scores whether a line is an incident the model knows at all, so a full logcat capture can be mined line by line (`sluice/gate.py`, `sluice/mine.py`). |
 | **Evaluation** | In-distribution, held-out-phrasing and noisy test sets; a classical baseline; ablations for the copy head, the schema constraint and int8 quantization; bootstrap intervals and a paired test (`sluice/evaluate.py`, `sluice/baseline.py`, `sluice/stats.py`). |
 | **Deployment** | The same weights run in three runtimes held to identical output tokens by tests: PyTorch for training, NumPy behind the API (`sluice/runtime_np.py`), and dependency-free JavaScript in the browser (`web/engine.js`). The site is static files on GitHub Pages; the API is a free Render service. |
@@ -98,7 +100,8 @@ pytest && node tests/js_parity.mjs         # tests; NumPy and JavaScript runtime
 ./scripts/run_experiments.sh               # rebuild everything from scratch (about 2 hours, 2 CPU cores)
 ```
 
-To put it online for free (GitHub Pages + Render): [docs/DEPLOY.md](docs/DEPLOY.md).
+To put it online for free (GitHub Pages for the site, Render for the API, Neon
+for PostgreSQL): [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ```python
 from sluice.service import get_extractor
@@ -118,6 +121,14 @@ web/          the site: index.html, app.js, charts.js, engine.js (JS runtime), c
 tests/        pytest suite and the JavaScript parity check
 scripts/      build_data.py, run_experiments.sh, make_results.py, configure_site.py, smoke_api.py
 render.yaml   the API as a free Render web service;  .github/workflows/  CI and GitHub Pages
+
+The running system has three parts: the site (static files, `web/`), the API
+(`sluice/api.py`, FastAPI over a NumPy runtime), and two databases. The
+evaluation database is SQLite and read-only at run time. The live database
+(`sluice/live.py`, PostgreSQL in the hosted set-up) is written by the API: a
+log of every request it serves, without the request text, and the records
+people confirm or fix on the site, which `python -m sluice.cli feedback pull`
+turns into a new split of the training data.
 artifacts/    trained weights, tokenizer, adapters, sluice.db
 docs/         design, literature survey, results, deployment
 ```
