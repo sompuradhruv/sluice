@@ -25,6 +25,69 @@ STATS, SEEDS = headline_stats(con), seed_summary(con)
 pts = lambda v: f"{'+' if v >= 0 else '−'}{abs(100 * v):.1f}"
 pval = lambda p: "p < 0.001" if p < 0.001 else f"p = {p:.3f}" if p < 0.1 else f"p = {p:.2f}"
 
+# The comparison with a pretrained LLM is measured in notebooks/llm_comparison.ipynb, which writes this file.
+# Nothing is reported from it unless that notebook has really been run (status "ok").
+_llm_path = ROOT / "web" / "data" / "llm_comparison.json"
+LLM = json.loads(_llm_path.read_text()) if _llm_path.exists() else {}
+LLM = LLM if LLM.get("status") == "ok" else {}
+
+
+def llm_derived():
+    """Numbers worked out from the comparison file, so the documents never carry a hand-typed figure."""
+    if not LLM:
+        return {}
+    sp = LLM["splits"]
+    held = [sp[k]["finetuned_minus_sluice"]["diff"] for k in ("test_final", "test_fresh", "test_ood") if k in sp]
+    out = {
+        "params_m": f"{LLM['model_params'] / 1e6:.0f}",
+        "params_ratio": f"{LLM['model_params'] / RUNS['base']['config']['params']:.0f}",
+        "size_gb": f"{LLM['model_params'] * 2 / 1e9:.1f}",                       # 16 bits per weight
+        "adapter_mb": f"{LLM['lora']['adapter_bytes_fp32'] / 1e6:.0f}",
+        "trainable_pct": f"{100 * LLM['lora']['trainable_params'] / LLM['model_params']:.1f}%",
+        "single_s": f"{LLM['single_request_ms_gpu'] / 1000:.1f}",
+        "latency_ratio": f"{LLM['single_request_ms_gpu'] / LLM['sluice_cpu_ms']:.0f}",
+        "batched_ms": f"{sum(x['llm_finetuned']['ms_per_incident'] for x in sp.values()) / len(sp):.0f}",
+        "batched_ratio": f"{sum(x['llm_finetuned']['ms_per_incident'] for x in sp.values()) / len(sp) / LLM['sluice_cpu_ms']:.0f}",
+        "valid_min": pct(min(x["llm_finetuned"]["valid"] for x in sp.values())),
+        "invalid_max": pct(1 - min(x["llm_finetuned"]["valid"] for x in sp.values())),
+        "invented_max": pct(max(x["llm_finetuned"]["invented"] for x in sp.values())),
+        "sluice_invented_max": pct(max(x["sluice"]["invented"] for x in sp.values())),
+        "prompted_max": pct(max(x["llm_prompted"]["exact"] for x in sp.values())),
+        "prompted_valid_max": pct(max(x["llm_prompted"]["valid"] for x in sp.values())),
+        "prompted_invented_min": pct(min(x["llm_prompted"]["invented"] for x in sp.values())),
+        "held_gain_min": f"{100 * min(held):.0f}", "held_gain_max": f"{100 * max(held):.0f}",
+    }
+    r = LLM.get("real_logs_full")
+    if r and r.get("examined"):
+        top = max(r["components"], key=lambda c: c["kept"])
+        unparsed = next((c["lines"] for c in r["components"] if c["component"] == "?"), 0)
+        out.update({
+            "real_lines": f"{r['lines']:,}", "real_candidates": f"{r['candidates']:,}", "real_examined": f"{r['examined']:,}", "real_kept": f"{r['kept']:,}",
+            "real_kept_pct": pct(r["kept"] / r["examined"]), "real_top": top["component"], "real_top_kept": f"{top['kept']:,}",
+            "real_top_share": pct(top["kept"] / r["kept"], 0) if r["kept"] else "n/a",
+            "real_scaled": f"{round(r['kept'] / r['examined'] * r['candidates'], -2):,.0f}",
+            "real_in_scope": f"{r['in_scope_candidates']:,}", "real_in_scope_kept": f"{r['in_scope_kept']:,}", "real_unparsed": f"{unparsed:,}",
+            "real_distinct": f"{r['distinct_messages']:,}",
+        })
+    return out
+
+
+LLMD = llm_derived()
+
+
+def llm_table():
+    if not LLM:
+        return "_Not measured yet: run `notebooks/llm_comparison.ipynb`._"
+    rows = []
+    for sp, name in SETS:
+        x = LLM["splits"].get(sp)
+        if x:
+            d = x["finetuned_minus_sluice"]
+            rows.append([name, pct(x["sluice"]["exact"][0]), f"**{pct(x['llm_finetuned']['exact'])}**", f"{pts(d['diff'])} ({pts(d['diff_lo'])} to {pts(d['diff_hi'])})",
+                         pct(x["llm_prompted"]["exact"]), pct(x["baseline"]["exact"][0]), pct(x["llm_finetuned"]["valid"]), pct(x["llm_finetuned"]["invented"])])
+    return md_table(["Exact match", "Sluice", "LLM, fine-tuned", "Difference, points (95% interval)", "LLM, prompted", "Baseline",
+                     "Valid records, fine-tuned LLM", "Invented values, fine-tuned LLM"], rows)
+
 
 def dig(obj, path):
     for p in path:
@@ -81,6 +144,19 @@ def cheatsheet():
     mn = RUNS.get("mine", {}).get("metrics")
     if mn:
         rows.append(["Whole-log mode: precision / recall / found and exactly right", f"{pct(mn['precision'])} / {pct(mn['recall'])} / {pct(mn['end_to_end'])}"])
+    ra = RUNS.get("real-android", {}).get("metrics")
+    if ra:
+        rows.append(["Real Android log, 2,000-line sample: unrelated warnings and errors kept by the gate", f"{ra['kept']} of {ra['candidates']}"])
+    if LLMD.get("real_kept"):
+        rows.append(["Real Android log, full: unrelated warnings and errors kept by the gate", f"{LLMD['real_kept']} of {LLMD['real_examined']} sampled ({LLMD['real_kept_pct']}); {LLMD['real_top_kept']} are one {LLMD['real_top']} message"])
+    if LLM:
+        f = LLM["splits"]["test_final"]
+        d = f["finetuned_minus_sluice"]
+        rows.append([f"Pretrained LLM ({LLM['model'].split('/')[-1]}), fine-tuned with LoRA: held-out final", f"{pct(f['llm_finetuned']['exact'])} against {pct(f['sluice']['exact'][0])} for Sluice on the same {f['n']} incidents ({pts(d['diff'])} points, {pts(d['diff_lo'])} to {pts(d['diff_hi'])})"])
+        rows.append(["Same LLM, only prompted: held-out final", pct(f["llm_prompted"]["exact"])])
+        rows.append(["LLM size / LoRA adapter / fine-tuning time", f"{LLMD['params_m']} M parameters ({LLMD['params_ratio']} times Sluice) / {LLM['lora']['trainable_params']:,} trainable ({LLMD['trainable_pct']}) / {LLM['train_minutes']} min on a {LLM['gpu']}"])
+        rows.append(["One incident: fine-tuned LLM on the GPU / Sluice on the same machine's CPU", f"{LLM['single_request_ms_gpu']:,.0f} ms ({LLMD['batched_ms']} ms each in batches of 32) / {LLM['sluice_cpu_ms']} ms"])
+        rows.append(["Fine-tuned LLM without a constraint: valid records / invented values, worst test set", f"{LLMD['valid_min']} / {LLMD['invented_max']}"])
     l = RUNS.get("lora-ff-r8")
     if l:
         rows.append(["Audio adapter (rank 8, attention + FFN)", f"{l['config']['trainable_params']:,} parameters, {l['config']['update_bytes_fp32'] / 1e3:.0f} kB"])
@@ -103,7 +179,19 @@ def token(m):
     if kind == "params_m":
         return f"{RUNS['base']['config']['params'] / 1e6:.2f}"
     if kind == "table":
-        return {"headline": headline, "cheatsheet": cheatsheet}[arg]()
+        return {"headline": headline, "cheatsheet": cheatsheet, "llm": llm_table}[arg]()
+    if kind in ("llm", "llmpct", "llmpts", "llmd"):   # {{llmpct:splits.test_final.llm_finetuned.exact}}, {{llmd:params_ratio}}
+        if not LLM:
+            return "not measured"
+        try:
+            if kind == "llmd":
+                return LLMD[arg]
+            v = LLM
+            for key in p:
+                v = v[int(key)] if isinstance(v, list) else v[key]
+            return pct(v) if kind == "llmpct" else pts(v) if kind == "llmpts" else (f"{v:,}" if isinstance(v, int) else str(v))
+        except (KeyError, IndexError, ValueError):
+            return "n/a"
     try:
         if kind == "ci":      # {{ci:test_final.base}} -> "68.8% to 74.7%"
             sp, who = arg.split(".")
@@ -127,7 +215,8 @@ def token(m):
         if kind == "pct":
             return pct(dig(RUNS[p[0]]["metrics"], p[1:]))
         if kind == "raw":
-            return str(dig(RUNS[p[0]]["metrics"], p[1:]))
+            v = dig(RUNS[p[0]]["metrics"], p[1:])
+            return f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else str(v)
         if kind == "mins":
             return f"{dig(RUNS[p[0]]['metrics'], p[1:]) / 60:.0f}"
         v = dig(RUNS[p[0]]["config"], p[1:])
@@ -234,22 +323,39 @@ ORDER BY CASE m.run_id WHEN 'base' THEN 0 WHEN 'baseline' THEN 1 WHEN 'base-unco
                 "This measures false alarms on real unrelated warnings and errors. It says nothing about finding real incidents, because the sample contains none. "
                 "Reproduce with `python scripts/real_logs.py` (downloads the log; it is not redistributed here).")
 
-    llm_path = ROOT / "web" / "data" / "llm_comparison.json"
-    llm = json.loads(llm_path.read_text()) if llm_path.exists() else {}
-    if llm.get("status") == "ok":
-        rows = []
-        for sp, name in SETS:
-            x = llm["splits"].get(sp)
-            if x:
-                d = x["finetuned_minus_sluice"]
-                rows.append([name, pct(x["sluice"]["exact"][0]), pct(x["baseline"]["exact"][0]), pct(x["llm_prompted"]["exact"]), pct(x["llm_finetuned"]["exact"]),
-                             f"{pts(d['diff'])} ({pts(d['diff_lo'])} to {pts(d['diff_hi'])})", pct(x["llm_finetuned"]["invented"])])
-        section("Against a pretrained LLM", md_table(["Test set", "Sluice", "Baseline", "LLM, prompted", "LLM, fine-tuned", "Fine-tuned LLM minus Sluice, points", "Invented values, fine-tuned LLM"], rows),
+    if LLM:
+        llm, D = LLM, LLMD
+        section("Against a pretrained LLM", llm_table(),
                 "web/data/llm_comparison.json (written by notebooks/llm_comparison.ipynb)",
-                f"{llm['model']} ({llm['model_params'] / 1e6:.0f} M parameters), prompted with the schema and two examples, then fine-tuned with a rank-{llm['lora']['rank']} LoRA adapter "
-                f"({llm['lora']['trainable_params']:,} trainable parameters) on {llm['n_train']:,} training incidents for {llm['epochs']} epoch: {llm['train_minutes']} minutes on a {llm['gpu']}. "
-                f"{llm['n_eval']} incidents per test set, the same ones for every system; the difference is paired, with a 95% bootstrap interval. The LLM decodes without a schema constraint. "
-                f"One incident: {llm['single_request_ms_gpu']} ms on the GPU for the LLM, {llm['sluice_cpu_ms']} ms on the same machine's CPU for Sluice. Measured {llm['date']}; one fine-tuning run.")
+                f"{llm['model']} ({D['params_m']} M parameters, {D['params_ratio']} times Sluice), prompted with the schema and two examples, then fine-tuned with a rank-{llm['lora']['rank']} LoRA adapter "
+                f"({llm['lora']['trainable_params']:,} trainable parameters, {D['trainable_pct']} of the model) on {llm['n_train']:,} training incidents for {llm['epochs']} epoch: "
+                f"{llm['train_minutes']} minutes on a {llm['gpu']}, peak GPU memory {llm.get('train_peak_gpu_gb', 'n/a')} GB. "
+                f"{llm['n_eval']} incidents per test set, drawn once with seed {llm['seed']}, the same ones for every system, so Sluice's figures differ slightly from the 900-incident table above. "
+                f"The difference is paired, with a 95% bootstrap interval. The settings were fixed before the run and the final held-out set was scored once; it is one fine-tuning run. "
+                f"The LLM decodes freely, without Sluice's schema constraint: *valid* is the share of its outputs that parse and pass the schema, *invented* the share with a copied field whose value is not in the input. "
+                f"Speed, on the same Colab machine: the fine-tuned LLM takes {llm['single_request_ms_gpu']:,.0f} ms for one incident on the {llm['gpu']} and about {D['batched_ms']} ms per incident in batches of 32 "
+                f"(adapter not merged, plain `generate`; not optimised); Sluice takes {llm['sluice_cpu_ms']} ms on that machine's CPU. Measured {llm['date']} with transformers {llm['versions']['transformers']} and peft {llm['versions']['peft']}.")
+        r = llm.get("real_logs_full")
+        if r and r.get("examined"):
+            name = lambda c: "(tag not parsed)" if c["component"] == "?" else c["component"]
+            kept_first = sorted(r["components"], key=lambda c: (-c["kept"], -c["lines"]))[:12]
+            section("Whole-log mode on the full real Android log",
+                    md_table(["Component", "Sounds like camera, codec or display", "Lines examined", "Kept by the gate", "Highest relevance"],
+                             [[name(c), "yes" if c["in_scope"] else "", f"{c['lines']:,}", f"{c['kept']:,}", f"{c['max_relevance']:.2f}"] for c in kept_first]) + "\n\n" +
+                    md_table(["Line the gate kept", "Record Sluice extracted", "Relevance"],
+                             [["`" + e["text"][:150].replace("|", "/") + "`", "`" + json.dumps(e["record"]) + "`", f"{e['relevance']:.2f}"] for e in r["examples_kept"][:6]]),
+                    "web/data/llm_comparison.json, key real_logs_full (written by notebooks/llm_comparison.ipynb, part 4)",
+                    f"Android_v1 of the Loghub collection (Zhu et al., ISSRE 2023; https://github.com/logpai/loghub): {D['real_lines']} lines from a real phone, {D['real_candidates']} at warning level or worse. "
+                    f"An evenly spaced sample of {D['real_examined']} of those ({D['real_distinct']} distinct messages) went through the model and the gate. The gate kept {D['real_kept']} ({D['real_kept_pct']}). "
+                    + (f"None of the kept lines came from a component whose name suggests camera, codec or display, so by that measure all are false alarms (the second table shows what it mistook for incidents); "
+                       f"{D['real_top_kept']} of the {D['real_kept']} ({D['real_top_share']}) are from `{D['real_top']}`. At that rate the whole log would raise about {D['real_scaled']} false alarms, "
+                       f"so whole-log mode is not usable on a real device log as it stands: the gate was fitted on about thirty synthetic kinds of unrelated error and needs real ones. "
+                       if r["kept"] and r["in_scope_kept"] == 0 else f"{D['real_in_scope_kept']} of the kept lines came from components whose names suggest camera, codec or display. ") +
+                    
+                    f"{D['real_in_scope']} sampled lines came from components that sound in scope (mostly user-interface classes with \"Panel\" in the name) and the gate kept {D['real_in_scope_kept']} of them. "
+                    f"The log has no labels, so whether it contains an incident of a kind Sluice knows, and whether Sluice would find it, is not measured. "
+                    f"The component could not be read for {D['real_unparsed']} lines whose tag is padded with spaces (a parsing slip in this run, fixed in `scripts/real_logs.py` since); "
+                    f"it affects the grouping above and the in-scope count, not the gate's decisions. The table lists the components with the most kept lines.")
 
     import re
     from sluice import datagen as dg

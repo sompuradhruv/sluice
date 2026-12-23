@@ -20,6 +20,16 @@ handed to an agent, without sending proprietary logs to an external API. Give
 it one incident or a whole log file: a relevance gate sets aside the warnings
 and errors that belong to other components.
 
+**Where it stands.** On unseen phrasing Sluice beats a classical baseline, and a
+pretrained LLM fine-tuned on the same data beats Sluice:
+{{llmpct:splits.test_final.llm_finetuned.exact}} against
+{{llmpct:splits.test_final.sluice.exact.0}} exact match on the same held-out
+incidents. Sluice is {{llmd:params_ratio}} times smaller and needs no GPU. Both
+are measured here, with the trade-off, under
+[Against a pretrained LLM](#against-a-pretrained-llm). Training data is
+synthetic, and on a real phone log whole-log mode raises false alarms
+([On real logs](#on-real-logs)).
+
 ## What is in here
 
 | | |
@@ -73,23 +83,71 @@ confidence manages {{raw:gate.base.held_out.confidence_auroc}}). On generated
 {{pct:mine.precision}} precision and {{pct:mine.recall}} recall, and
 {{pct:mine.end_to_end}} of labelled incidents come back with every field right.
 
-On real data: the {{raw:real-android.lines}}-line Android sample of the
-[Loghub](https://github.com/logpai/loghub) collection has
-{{raw:real-android.candidates}} warning and error lines, none from a camera,
-codec or display component, and the gate set aside
-{{raw:real-android.rejected}} of them. That is evidence about false alarms on
-real logs only; the sample contains no incident to find.
-
-Against a pretrained LLM: [`notebooks/llm_comparison.ipynb`](https://colab.research.google.com/github/sompuradhruv/sluice/blob/main/notebooks/llm_comparison.ipynb)
-prompts and then LoRA-fine-tunes a small open model (Qwen2.5-0.5B-Instruct,
-with Hugging Face `transformers` and `peft`) on the same data in Google Colab
-and scores it on the same incidents. Its numbers appear on the site (Results → Against an
-LLM) and in [docs/RESULTS.md](docs/RESULTS.md) once it has been run.
-
 It took three training iterations to get here, each driven by reading failures
 in the database and each fixing the data rather than the model. The full
 account, the sweep and the ablations are in [docs/RESULTS.md](docs/RESULTS.md)
 and [docs/DESIGN.md](docs/DESIGN.md#7-evaluation-and-what-it-showed).
+
+### Against a pretrained LLM
+
+Sluice is trained from scratch, so the obvious question is what a pretrained
+model does with the same data.
+[`notebooks/llm_comparison.ipynb`](https://colab.research.google.com/github/sompuradhruv/sluice/blob/main/notebooks/llm_comparison.ipynb)
+answers it on a free Colab GPU with Hugging Face `transformers` and `peft`:
+Qwen2.5-0.5B-Instruct, first only prompted with the schema and two examples,
+then fine-tuned with a rank-{{llm:lora.rank}} LoRA adapter on the same
+{{llm:n_train}} training incidents. {{llm:n_eval}} incidents per test set, the
+same ones for every system.
+
+{{table:llm}}
+
+* **Prompting alone does not work at this size**: at most
+  {{llmd:prompted_max}} exact match on any set, and no more than
+  {{llmd:prompted_valid_max}} of its answers are valid records.
+* **Fine-tuned, it is far more accurate on unseen phrasing**:
+  {{llmpts:splits.test_final.finetuned_minus_sluice.diff}} points on the final
+  held-out set (95% interval
+  {{llmpts:splits.test_final.finetuned_minus_sluice.diff_lo}} to
+  {{llmpts:splits.test_final.finetuned_minus_sluice.diff_hi}}), and
+  {{llmd:held_gain_min}} to {{llmd:held_gain_max}} points across the three
+  held-out sets. In distribution the two are level. The likely reason is
+  pretrained language knowledge, which a from-scratch model lacks when the
+  wording is new.
+* **What Sluice keeps**: {{params}} parameters against {{llm:model_params}}
+  ({{llmd:params_ratio}} times fewer); {{llm:sluice_cpu_ms}} ms per incident on
+  a CPU, where the LLM took {{llmd:single_s}} s on a {{llm:gpu}} GPU for one
+  incident and about {{llmd:batched_ms}} ms each in batches of 32 (not
+  optimised); it runs in a browser tab; and its decoder cannot return an invalid
+  record, where the unconstrained LLM's answers were valid
+  {{llmd:valid_min}} to 100% of the time.
+* **How far to trust it**: one fine-tuning run ({{llm:train_minutes}} minutes),
+  settings fixed in advance, the final set scored once, 300 incidents per set,
+  all on synthetic data.
+
+The practical reading: with a GPU available, fine-tune the small LLM. Sluice is
+the option for a phone, a browser or a CPU-only machine, and the next step is
+to distil the LLM into it ([docs/DESIGN.md](docs/DESIGN.md)).
+
+### On real logs
+
+Whole-log mode has been run on real data only to count false alarms, and the
+result shows what synthetic training costs.
+
+* On the {{raw:real-android.lines}}-line Android sample of the
+  [Loghub](https://github.com/logpai/loghub) collection, the relevance gate set
+  aside all {{raw:real-android.candidates}} warning and error lines (none is a
+  multimedia incident).
+* On the full log ({{llmd:real_lines}} lines, {{llmd:real_candidates}} at
+  warning level or worse), an evenly spaced sample of {{llmd:real_examined}}
+  went through it. The gate wrongly kept {{llmd:real_kept}}
+  ({{llmd:real_kept_pct}}); {{llmd:real_top_kept}} of those are a single
+  `{{llmd:real_top}}` message. None of the kept lines came from a camera, codec
+  or display component. At that rate the whole log would raise about
+  {{llmd:real_scaled}} false alarms.
+
+The log has no labels, so finding real incidents is not measured at all. The
+gate was fitted on about thirty synthetic kinds of unrelated error; it needs
+real ones before whole-log mode is usable on a device log.
 
 ## Quick start
 
@@ -157,18 +215,18 @@ docs/         design, literature survey, results, deployment
   little of it ({{pct:base.test_ood.exact}} on the free-paraphrase set;
   [per-template results](docs/RESULTS.md#held-out-templates)). Those are what
   the confidence threshold and the LLM cascade are for.
-* The comparison with a pretrained LLM (`notebooks/llm_comparison.ipynb`) is
-  one small model, one fine-tuning run and 300 incidents per test set. The
-  cascade that escalates low-confidence inputs to an LLM is unit-tested against
-  a stub, not benchmarked end to end.
+* A fine-tuned pretrained LLM is {{llmd:held_gain_min}} to
+  {{llmd:held_gain_max}} points more accurate on held-out phrasing (above). That
+  comparison is one small model, one fine-tuning run and 300 incidents per test
+  set. The cascade that escalates low-confidence inputs to an LLM is unit-tested
+  against a stub, not benchmarked end to end.
 * The relevance gate was fitted on synthetic lines from about thirty kinds of
   unrelated error. On held-out wording it keeps
   {{pct:gate.base.held_out.incidents_kept}} of incidents and rejects
   {{pct:gate.base.held_out.unrelated_rejected}} of unrelated lines. Whole-log
-  output is a shortlist, not a verdict. On a real Android log it kept
-  {{raw:real-android.kept}} of {{raw:real-android.candidates}} unrelated
-  warning and error lines, but that log holds no multimedia incident, so
-  finding incidents in real logs is unmeasured.
+  output is a shortlist, not a verdict. On a real phone log it wrongly kept
+  {{llmd:real_kept_pct}} of the unrelated warning and error lines sampled
+  (above), and finding incidents in real logs is unmeasured.
 * The base model and the no-copy ablation were each trained once. Three seeds
   were run for the main fine-tuning settings only; the intervals in the tables
   cover sampling of test incidents, not retraining.

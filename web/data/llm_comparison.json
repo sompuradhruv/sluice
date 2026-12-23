@@ -1,1 +1,862 @@
-{"status": "not_run"}
+{
+ "status": "ok",
+ "date": "2026-12-23",
+ "model": "Qwen/Qwen2.5-0.5B-Instruct",
+ "model_params": 494032768,
+ "gpu": "Tesla T4",
+ "n_train": 9000,
+ "epochs": 1,
+ "n_eval": 300,
+ "seed": 0,
+ "lora": {
+  "rank": 16,
+  "trainable_params": 8798208,
+  "adapter_bytes_fp32": 35192832
+ },
+ "train_minutes": 7.3,
+ "train_peak_gpu_gb": 8.3,
+ "examples_per_pass": 8,
+ "loss_curve": [
+  [
+   25,
+   0.3175
+  ],
+  [
+   50,
+   0.0759
+  ],
+  [
+   75,
+   0.0316
+  ],
+  [
+   100,
+   0.0124
+  ],
+  [
+   125,
+   0.0131
+  ],
+  [
+   150,
+   0.0045
+  ],
+  [
+   175,
+   0.0138
+  ],
+  [
+   200,
+   0.0078
+  ],
+  [
+   225,
+   0.0155
+  ],
+  [
+   250,
+   0.0052
+  ],
+  [
+   275,
+   0.0009
+  ],
+  [
+   300,
+   0.0015
+  ],
+  [
+   325,
+   0.0005
+  ],
+  [
+   350,
+   0.0007
+  ],
+  [
+   375,
+   0.0003
+  ],
+  [
+   400,
+   0.0002
+  ],
+  [
+   425,
+   0.0006
+  ],
+  [
+   450,
+   0.0003
+  ],
+  [
+   475,
+   0.0002
+  ],
+  [
+   500,
+   0.0016
+  ],
+  [
+   525,
+   0.0003
+  ],
+  [
+   550,
+   0.0002
+  ],
+  [
+   563,
+   0.0002
+  ]
+ ],
+ "single_request_ms_gpu": 2772.6,
+ "sluice_cpu_ms": 39.6,
+ "versions": {
+  "torch": "2.14.1+cu130",
+  "transformers": "5.24.1",
+  "peft": "0.22.0"
+ },
+ "splits": {
+  "test_id": {
+   "label": "In distribution",
+   "n": 300,
+   "sluice": {
+    "exact": [
+     0.9967,
+     0.99,
+     1.0
+    ],
+    "invented": 0.0
+   },
+   "baseline": {
+    "exact": [
+     0.8967,
+     0.86,
+     0.93
+    ]
+   },
+   "llm_prompted": {
+    "n": 300,
+    "exact": 0.02,
+    "valid": 0.4133,
+    "invented": 0.21,
+    "unparseable": 0.0,
+    "ms_per_incident": 174.7,
+    "exact_ci": [
+     0.02,
+     0.0067,
+     0.0367
+    ]
+   },
+   "llm_finetuned": {
+    "n": 300,
+    "exact": 1.0,
+    "valid": 1.0,
+    "invented": 0.0,
+    "unparseable": 0.0,
+    "ms_per_incident": 157.6,
+    "exact_ci": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "finetuned_minus_sluice": {
+    "diff": 0.0033,
+    "diff_lo": 0.0,
+    "diff_hi": 0.01,
+    "only_a_right": 1,
+    "only_b_right": 0,
+    "p": 1.0
+   }
+  },
+  "test_final": {
+   "label": "Held-out, final",
+   "n": 300,
+   "sluice": {
+    "exact": [
+     0.7233,
+     0.67,
+     0.7733
+    ],
+    "invented": 0.0
+   },
+   "baseline": {
+    "exact": [
+     0.56,
+     0.5033,
+     0.6167
+    ]
+   },
+   "llm_prompted": {
+    "n": 300,
+    "exact": 0.0033,
+    "valid": 0.5233,
+    "invented": 0.1733,
+    "unparseable": 0.0,
+    "ms_per_incident": 149.1,
+    "exact_ci": [
+     0.0033,
+     0.0,
+     0.01
+    ]
+   },
+   "llm_finetuned": {
+    "n": 300,
+    "exact": 0.9767,
+    "valid": 0.9933,
+    "invented": 0.0,
+    "unparseable": 0.0,
+    "ms_per_incident": 158.3,
+    "exact_ci": [
+     0.9767,
+     0.9567,
+     0.9933
+    ]
+   },
+   "finetuned_minus_sluice": {
+    "diff": 0.2533,
+    "diff_lo": 0.2067,
+    "diff_hi": 0.3033,
+    "only_a_right": 76,
+    "only_b_right": 0,
+    "p": 2.6469779601696886e-23
+   }
+  },
+  "test_fresh": {
+   "label": "Held-out, dev B",
+   "n": 300,
+   "sluice": {
+    "exact": [
+     0.7867,
+     0.74,
+     0.8333
+    ],
+    "invented": 0.0
+   },
+   "baseline": {
+    "exact": [
+     0.81,
+     0.7633,
+     0.8533
+    ]
+   },
+   "llm_prompted": {
+    "n": 300,
+    "exact": 0.0133,
+    "valid": 0.4767,
+    "invented": 0.19,
+    "unparseable": 0.0,
+    "ms_per_incident": 134.1,
+    "exact_ci": [
+     0.0133,
+     0.0033,
+     0.0267
+    ]
+   },
+   "llm_finetuned": {
+    "n": 300,
+    "exact": 0.9867,
+    "valid": 1.0,
+    "invented": 0.0,
+    "unparseable": 0.0,
+    "ms_per_incident": 149.3,
+    "exact_ci": [
+     0.9867,
+     0.9733,
+     0.9967
+    ]
+   },
+   "finetuned_minus_sluice": {
+    "diff": 0.2,
+    "diff_lo": 0.1533,
+    "diff_hi": 0.2467,
+    "only_a_right": 61,
+    "only_b_right": 1,
+    "p": 2.7321894746634712e-17
+   }
+  },
+  "test_ood": {
+   "label": "Held-out, dev A",
+   "n": 300,
+   "sluice": {
+    "exact": [
+     0.39,
+     0.3367,
+     0.4433
+    ],
+    "invented": 0.0
+   },
+   "baseline": {
+    "exact": [
+     0.35,
+     0.2967,
+     0.4033
+    ]
+   },
+   "llm_prompted": {
+    "n": 300,
+    "exact": 0.0,
+    "valid": 0.3767,
+    "invented": 0.1567,
+    "unparseable": 0.0,
+    "ms_per_incident": 123.5,
+    "exact_ci": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "llm_finetuned": {
+    "n": 300,
+    "exact": 0.82,
+    "valid": 0.9467,
+    "invented": 0.0,
+    "unparseable": 0.0,
+    "ms_per_incident": 158.7,
+    "exact_ci": [
+     0.82,
+     0.7766,
+     0.8633
+    ]
+   },
+   "finetuned_minus_sluice": {
+    "diff": 0.43,
+    "diff_lo": 0.3633,
+    "diff_hi": 0.4967,
+    "only_a_right": 151,
+    "only_b_right": 22,
+    "p": 7.427251756208675e-25
+   }
+  },
+  "test_noisy": {
+   "label": "Noisy",
+   "n": 300,
+   "sluice": {
+    "exact": [
+     0.9167,
+     0.8833,
+     0.9467
+    ],
+    "invented": 0.0
+   },
+   "baseline": {
+    "exact": [
+     0.8567,
+     0.8167,
+     0.8967
+    ]
+   },
+   "llm_prompted": {
+    "n": 300,
+    "exact": 0.0067,
+    "valid": 0.5533,
+    "invented": 0.22,
+    "unparseable": 0.0067,
+    "ms_per_incident": 144.3,
+    "exact_ci": [
+     0.0067,
+     0.0,
+     0.0167
+    ]
+   },
+   "llm_finetuned": {
+    "n": 300,
+    "exact": 0.9567,
+    "valid": 0.99,
+    "invented": 0.0033,
+    "unparseable": 0.0,
+    "ms_per_incident": 154.5,
+    "exact_ci": [
+     0.9567,
+     0.93,
+     0.9767
+    ]
+   },
+   "finetuned_minus_sluice": {
+    "diff": 0.04,
+    "diff_lo": 0.0033,
+    "diff_hi": 0.0767,
+    "only_a_right": 21,
+    "only_b_right": 9,
+    "p": 0.04277394525706768
+   }
+  }
+ },
+ "real_logs_full": {
+  "source": "Loghub Android_v1 (Android.log)",
+  "url": "https://github.com/logpai/loghub",
+  "lines": 1556425,
+  "candidates": 238843,
+  "examined": 12000,
+  "distinct_messages": 1034,
+  "threshold": 0.7226,
+  "kept": 259,
+  "rejected": 11741,
+  "max_relevance": 0.9862,
+  "median_relevance": 0.0132,
+  "confidence_at_least_half": 1301,
+  "in_scope_candidates": 422,
+  "in_scope_kept": 0,
+  "out_of_scope_kept": 259,
+  "kept_events": {
+   "sensor_i2c_fail": 153,
+   "vsync_missed": 45,
+   "output_buffer_timeout": 38,
+   "af_converge_timeout": 10,
+   "request_timeout": 3,
+   "hwc_validate_fail": 3,
+   "frame_drop": 2,
+   "stream_config_fail": 2,
+   "hw_watchdog_reset": 1,
+   "te_timeout": 1,
+   "csi_crc_error": 1
+  },
+  "examples_kept": [
+   {
+    "line": 16702,
+    "component": "NetworkStatsFactory",
+    "text": "12-17 19:32:30.215  1795  3111 W NetworkStatsFactory: mStatsXtProcUid: /proc/net/comm/stats does not exist!",
+    "record": {
+     "sub": "display",
+     "sev": "warn",
+     "comp": "Networ",
+     "evt": "vsync_missed"
+    },
+    "relevance": 0.899,
+    "confidence": 0.0
+   },
+   {
+    "line": 25309,
+    "component": "Thermal-daemon",
+    "text": "12-17 19:33:20.879   802   802 E Thermal-daemon: [Thermal_Hw] temperature_valid, battery : temperature is invalid, invalid temperatrue is 27",
+    "record": {
+     "sub": "camera",
+     "sev": "error",
+     "comp": "Thermal-daemon",
+     "evt": "sensor_i2c_fail"
+    },
+    "relevance": 0.984,
+    "confidence": 0.057
+   },
+   {
+    "line": 47800,
+    "component": "?",
+    "text": "12-17 19:55:47.262   633 21072 E SDK     : <2016-12-17 19:55:47> [ERR] SDK: UE-SeC 2016-12-17 19:55:47:262 Level[ERR] magic[2517518624 1523]:sdkmdm: NULL == pstHash",
+    "record": {
+     "sub": "camera",
+     "sev": "error",
+     "comp": "Se",
+     "evt": "frame_drop",
+     "dev": "sdkmdm"
+    },
+    "relevance": 0.81,
+    "confidence": 0.0
+   },
+   {
+    "line": 91757,
+    "component": "?",
+    "text": "12-17 20:11:45.360 21618 22175 E HwOUC   : [Thread-4-5731]isAllFirmwareInSameStatus cacheContents is null, return false(hwouc/HwOucUtility.java:4781)",
+    "record": {
+     "sub": "codec",
+     "sev": "error",
+     "comp": "HwO",
+     "evt": "hw_watchdog_reset",
+     "code": "-57"
+    },
+    "relevance": 0.852,
+    "confidence": 0.0
+   },
+   {
+    "line": 112995,
+    "component": "?",
+    "text": "12-17 20:17:57.944   633 31868 E SDK     : <2016-12-17 20:17:57> [ERR] SDK: UE-SeC 2016-12-17 20:17:57:944 Level[ERR] magic[3365677344 354]:svn_closeAll end!!!![1]",
+    "record": {
+     "sub": "display",
+     "sev": "error",
+     "comp": "Se",
+     "evt": "vsync_missed",
+     "n": "354"
+    },
+    "relevance": 0.98,
+    "confidence": 0.0
+   },
+   {
+    "line": 297065,
+    "component": "MediaProcessHandler",
+    "text": "12-17 21:27:45.223  1795 16498 W MediaProcessHandler: remove target not exist, maybe the UI process: uid: 10140, pid: 30234",
+    "record": {
+     "sub": "camera",
+     "sev": "warn",
+     "comp": "MediaProcessHandler",
+     "evt": "af_converge_timeout"
+    },
+    "relevance": 0.767,
+    "confidence": 0.044
+   },
+   {
+    "line": 327241,
+    "component": "Thermal-daemon",
+    "text": "12-17 21:34:31.597   802   802 E Thermal-daemon: [Thermal_Hw] temperature_valid, battery : temperature is invalid, invalid temperatrue is 23",
+    "record": {
+     "sub": "codec",
+     "sev": "error",
+     "comp": "Thermal-daemon",
+     "evt": "output_buffer_timeout"
+    },
+    "relevance": 0.983,
+    "confidence": 0.053
+   },
+   {
+    "line": 425682,
+    "component": "MediaProcessHandler",
+    "text": "12-17 22:21:06.981  1795  6986 W MediaProcessHandler: processOp uid 1000 is not concerned!",
+    "record": {
+     "sub": "display",
+     "sev": "warn",
+     "comp": "MediaProcessHandler",
+     "evt": "vsync_missed"
+    },
+    "relevance": 0.91,
+    "confidence": 0.047
+   },
+   {
+    "line": 475926,
+    "component": "PackageParser",
+    "text": "12-17 22:34:31.704 30820  6148 W PackageParser: Ignoring duplicate uses-permissions/uses-permissions-sdk-m: android.permission.INTERNET in package: com.yodo1.skisafari2.UC_02 at: Binary XML file line ",
+    "record": {
+     "sub": "display",
+     "sev": "warn",
+     "comp": "PackagePar",
+     "evt": "te_timeout"
+    },
+    "relevance": 0.732,
+    "confidence": 0.0
+   },
+   {
+    "line": 721892,
+    "component": "?",
+    "text": "12-18 07:29:48.953   606 20147 E libteec : close session success",
+    "record": {
+     "sub": "camera",
+     "sev": "error",
+     "comp": "libteec",
+     "evt": "request_timeout"
+    },
+    "relevance": 0.894,
+    "confidence": 0.274
+   },
+   {
+    "line": 930398,
+    "component": "?",
+    "text": "12-18 09:50:25.585   633 31869 E SDK     : <2016-12-18 09:50:25> [ERR] SDK: UE-SeC 2016-12-18 9:50:25:585 Level[ERR] magic[3367250208 4572]:Create ssl connect error:ip is [183.237.253.27];Port is [443",
+    "record": {
+     "sub": "display",
+     "sev": "error",
+     "comp": "SDK",
+     "evt": "hwc_validate_fail",
+     "code": "-12"
+    },
+    "relevance": 0.733,
+    "confidence": 0.0
+   },
+   {
+    "line": 951381,
+    "component": "AudioTrack",
+    "text": "12-18 10:41:04.139  2852  2925 W AudioTrack: AUDIO_OUTPUT_FLAG_FAST denied by client; transfer 4, track 44100 Hz, output 48000 Hz",
+    "record": {
+     "sub": "codec",
+     "sev": "warn",
+     "comp": "AudioTrack:A",
+     "evt": "output_buffer_timeout",
+     "fps": "480"
+    },
+    "relevance": 0.732,
+    "confidence": 0.0
+   }
+  ],
+  "components": [
+   {
+    "component": "?",
+    "in_scope": false,
+    "lines": 2425,
+    "kept": 26,
+    "max_relevance": 0.9797
+   },
+   {
+    "component": "UsbDeviceManager",
+    "in_scope": false,
+    "lines": 1436,
+    "kept": 0,
+    "max_relevance": 0.3573
+   },
+   {
+    "component": "PTM.FileNodeInfo",
+    "in_scope": false,
+    "lines": 1121,
+    "kept": 0,
+    "max_relevance": 0.0001
+   },
+   {
+    "component": "ActivityManager",
+    "in_scope": false,
+    "lines": 745,
+    "kept": 0,
+    "max_relevance": 0.4843
+   },
+   {
+    "component": "HW-JPEG-DEC",
+    "in_scope": false,
+    "lines": 552,
+    "kept": 0,
+    "max_relevance": 0.141
+   },
+   {
+    "component": "Thermal-daemon",
+    "in_scope": false,
+    "lines": 511,
+    "kept": 189,
+    "max_relevance": 0.9862
+   },
+   {
+    "component": "cr_BindingManager",
+    "in_scope": false,
+    "lines": 420,
+    "kept": 0,
+    "max_relevance": 0.0021
+   },
+   {
+    "component": "PhoneInterfaceManager",
+    "in_scope": false,
+    "lines": 309,
+    "kept": 0,
+    "max_relevance": 0.0537
+   },
+   {
+    "component": "System.err",
+    "in_scope": false,
+    "lines": 214,
+    "kept": 0,
+    "max_relevance": 0.5348
+   },
+   {
+    "component": "hwintelligencewifi",
+    "in_scope": false,
+    "lines": 208,
+    "kept": 0,
+    "max_relevance": 0.5719
+   },
+   {
+    "component": "wpa_supplicant",
+    "in_scope": false,
+    "lines": 166,
+    "kept": 0,
+    "max_relevance": 0.6934
+   },
+   {
+    "component": "HwPhoneLayoutInflater",
+    "in_scope": false,
+    "lines": 165,
+    "kept": 0,
+    "max_relevance": 0.014
+   },
+   {
+    "component": "HwLockScreenPanel",
+    "in_scope": true,
+    "lines": 153,
+    "kept": 0,
+    "max_relevance": 0.0086
+   },
+   {
+    "component": "HwSystemManager",
+    "in_scope": false,
+    "lines": 144,
+    "kept": 0,
+    "max_relevance": 0.6034
+   },
+   {
+    "component": "PanelView",
+    "in_scope": true,
+    "lines": 140,
+    "kept": 0,
+    "max_relevance": 0.1151
+   },
+   {
+    "component": "PushLog2824",
+    "in_scope": false,
+    "lines": 136,
+    "kept": 0,
+    "max_relevance": 0.5511
+   },
+   {
+    "component": "KeyguardUpdateMonitor",
+    "in_scope": false,
+    "lines": 120,
+    "kept": 0,
+    "max_relevance": 0.0016
+   },
+   {
+    "component": "AppHandler",
+    "in_scope": false,
+    "lines": 117,
+    "kept": 0,
+    "max_relevance": 0.1258
+   },
+   {
+    "component": "CfgFilePolicy",
+    "in_scope": false,
+    "lines": 114,
+    "kept": 0,
+    "max_relevance": 0.6212
+   },
+   {
+    "component": "LocSvc_libulp",
+    "in_scope": false,
+    "lines": 111,
+    "kept": 0,
+    "max_relevance": 0.6856
+   },
+   {
+    "component": "ANDR-PERF-MPCTL",
+    "in_scope": false,
+    "lines": 109,
+    "kept": 0,
+    "max_relevance": 0.0004
+   },
+   {
+    "component": "LightSensor",
+    "in_scope": false,
+    "lines": 106,
+    "kept": 0,
+    "max_relevance": 0.0117
+   },
+   {
+    "component": "WifiProJNI",
+    "in_scope": false,
+    "lines": 101,
+    "kept": 0,
+    "max_relevance": 0.47
+   },
+   {
+    "component": "StatusBarWindowManager",
+    "in_scope": false,
+    "lines": 96,
+    "kept": 0,
+    "max_relevance": 0.0011
+   },
+   {
+    "component": "SocketListener",
+    "in_scope": false,
+    "lines": 89,
+    "kept": 0,
+    "max_relevance": 0.0375
+   },
+   {
+    "component": "AwareLog",
+    "in_scope": false,
+    "lines": 84,
+    "kept": 0,
+    "max_relevance": 0.2684
+   },
+   {
+    "component": "iMonitor",
+    "in_scope": false,
+    "lines": 70,
+    "kept": 0,
+    "max_relevance": 0.1292
+   },
+   {
+    "component": "FingerprintService",
+    "in_scope": false,
+    "lines": 67,
+    "kept": 0,
+    "max_relevance": 0.0481
+   },
+   {
+    "component": "qti_sensors_hal",
+    "in_scope": false,
+    "lines": 66,
+    "kept": 0,
+    "max_relevance": 0.4053
+   },
+   {
+    "component": "SQLiteDatabase",
+    "in_scope": false,
+    "lines": 62,
+    "kept": 0,
+    "max_relevance": 0.2742
+   },
+   {
+    "component": "huawei_ProximitySensor_CPP_Test",
+    "in_scope": false,
+    "lines": 59,
+    "kept": 0,
+    "max_relevance": 0.341
+   },
+   {
+    "component": "ContextImpl",
+    "in_scope": false,
+    "lines": 59,
+    "kept": 0,
+    "max_relevance": 0.4734
+   },
+   {
+    "component": "ResourceType",
+    "in_scope": false,
+    "lines": 56,
+    "kept": 0,
+    "max_relevance": 0.0169
+   },
+   {
+    "component": "ThermalBinder",
+    "in_scope": false,
+    "lines": 56,
+    "kept": 0,
+    "max_relevance": 0.1827
+   },
+   {
+    "component": "AlarmManager",
+    "in_scope": false,
+    "lines": 55,
+    "kept": 0,
+    "max_relevance": 0.0402
+   },
+   {
+    "component": "QtiImsExtUtils",
+    "in_scope": false,
+    "lines": 55,
+    "kept": 0,
+    "max_relevance": 0.0003
+   },
+   {
+    "component": "HsmCoreServiceImpl",
+    "in_scope": false,
+    "lines": 54,
+    "kept": 0,
+    "max_relevance": 0.0132
+   },
+   {
+    "component": "BatteryStatsService",
+    "in_scope": false,
+    "lines": 53,
+    "kept": 0,
+    "max_relevance": 0.1786
+   },
+   {
+    "component": "DateLunarView",
+    "in_scope": false,
+    "lines": 49,
+    "kept": 0,
+    "max_relevance": 0.0019
+   },
+   {
+    "component": "WifiStateMachine",
+    "in_scope": false,
+    "lines": 43,
+    "kept": 0,
+    "max_relevance": 0.0067
+   }
+  ]
+ }
+}

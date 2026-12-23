@@ -512,6 +512,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
       <h2 class="gap">On a real Android log</h2>
       <p id="real-sum"></p>
       <div class="scroll"><table class="tbl" id="realtbl"><thead><tr><th>Component that logged the lines</th><th class="r">Warning and error lines</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
+      <p id="real-more" hidden></p>
       <p class="note">Log: the Android sample of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. It is downloaded by <code>scripts/real_logs.py</code> and not redistributed with this project.</p>
     </div>
     <div class="figs" id="figs-confidence"></div>
@@ -522,14 +523,19 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
     <div class="notice" id="llm-off"><p>This comparison has not been run for this copy of the site yet, so this tab is not in the menu. Open <a id="colab-link" href="https://colab.research.google.com/" rel="noopener">the notebook in Google Colab</a>, choose a GPU runtime, run all cells, and put the <code>llm_comparison.json</code> it downloads at <code>web/data/llm_comparison.json</code>.</p></div>
     <div id="llm-on" hidden>
       <p id="llm-sum"></p>
-      <p class="note">Exact match: every field of the record equals the label. Invented: a copied field holds a value that does not occur in the input.</p>
-      <div class="scroll"><table class="tbl" id="llmtbl"><thead><tr><th>Test set</th><th class="r">Sluice</th><th class="r">Baseline</th><th class="r">LLM, prompted</th><th class="r">LLM, fine-tuned</th><th class="r">Fine-tuned LLM minus Sluice, points</th><th class="r">Invented, LLM</th><th class="r">Invented, Sluice</th></tr></thead><tbody></tbody></table></div>
+      <div class="scroll"><table class="tbl" id="llmtbl"><thead><tr><th>Exact match</th><th class="r">Sluice</th><th class="r">LLM, fine-tuned</th><th class="r">Difference, points (95% interval)</th><th class="r">LLM, prompted</th><th class="r">Baseline</th><th class="r">Valid records, fine-tuned LLM</th><th class="r">Invented values, fine-tuned LLM</th></tr></thead><tbody></tbody></table></div>
+      <p class="note">Exact match: every field of the record equals the label. Valid: the answer parses and passes the schema. Invented: a copied field holds a value that does not occur in the input.</p>
       <p class="note" id="llm-meta"></p>
       <div class="figs" id="figs-llm"></div>
+      <h2 class="gap">What each one costs</h2>
+      <div class="scroll"><table class="tbl" id="llm-trade"><thead><tr><th></th><th class="r">Sluice</th><th class="r">Fine-tuned LLM</th></tr></thead><tbody></tbody></table></div>
+      <p class="note" id="llm-trade-note"></p>
+      <p>With a GPU available, the fine-tuned LLM is the better extractor. Sluice is the option for a phone, a browser tab or a CPU-only machine, and the natural next step is to distil the LLM into it: label varied and real text with the LLM and train the small model on that.</p>
       <div id="llm-real" hidden>
         <h2 class="gap">Whole-log mode on the full real Android log</h2>
         <p id="llm-real-sum"></p>
-        <div class="scroll"><table class="tbl" id="llm-realtbl"><thead><tr><th>Component that logged the lines</th><th>Camera, codec or display component</th><th class="r">Lines examined</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table class="tbl" id="llm-realtbl"><thead><tr><th>Component that logged the lines</th><th>Sounds like camera, codec or display</th><th class="r">Lines examined</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
+        <p class="note" id="llm-real-note"></p>
         <h3>Examples of lines the gate kept</h3>
         <div class="scroll"><table class="tbl" id="llm-realex"><thead><tr><th>Line</th><th>Record Sluice extracted</th><th class="r">Relevance</th></tr></thead><tbody></tbody></table></div>
         <p class="note">Log: Android_v1 of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. The log has no labels; "camera, codec or display component" is judged from the component's name alone.</p>
@@ -673,6 +679,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
           <li>Schema-valid output <b id="f-valid">–</b> and invented values <b id="f-hall">–</b>, guaranteed by the decoder rather than hoped for</li>
           <li>New subsystem added with a <b id="f-lora">–</b> LoRA adapter trained on 800 labelled incidents: <b id="f-lora-acc">–</b> exact match on it</li>
           <li>Whole-log mode: a relevance gate tells incidents from other components' errors, <b id="f-gate">–</b> AUROC on held-out lines</li>
+          <li id="f-llm" hidden></li>
         </ul>
         <h3>What it is for</h3>
         <ul class="dash">

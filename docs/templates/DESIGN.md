@@ -270,13 +270,19 @@ tokenizer, the schema and the gate), is read by two runtimes besides PyTorch:
 
 1. Replace the generator with real logs: LLM-labelled, human-spot-checked,
    then fine-tune. The pipeline, database and evaluation stay as they are.
-2. Take the pretrained-LLM comparison (`notebooks/llm_comparison.ipynb`)
-   further: constrain its decoding to the schema, try more than one model size
-   and seed, and distil the better system into the smaller one.
+2. Act on the pretrained-LLM comparison (`notebooks/llm_comparison.ipynb`),
+   where a LoRA-fine-tuned Qwen2.5-0.5B scored
+   {{llmpct:splits.test_final.llm_finetuned.exact}} against
+   {{llmpct:splits.test_final.sluice.exact.0}} on the final held-out set:
+   constrain its decoding to the schema, repeat it with more seeds and a
+   second model size, and distil it into the small model by labelling varied
+   and real text with it.
 3. Benchmark the cascade end to end with a real LLM.
 4. Whole-log mode reads one line at a time. Group neighbouring lines of the
    same process into one input so multi-line incidents keep their context.
-5. Fit the relevance gate on real "other component" lines; thirty synthetic
-   kinds are a start, and a calibrated reject option trained jointly with the
-   decoder is the principled version.
+5. Fit the relevance gate on real "other component" lines. On a real phone
+   log it wrongly kept {{llmd:real_kept_pct}} of the warnings and errors
+   sampled, most of them one message from a thermal daemon (docs/RESULTS.md):
+   thirty synthetic kinds were not enough. A calibrated reject option trained
+   jointly with the decoder is the principled version.
 6. Several seeds for the base model itself, not only for the adapters.

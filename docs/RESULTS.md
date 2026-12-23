@@ -125,6 +125,54 @@ The 2,000-line Android sample of the Loghub collection (Zhu et al., ISSRE 2023; 
 SELECT metrics FROM runs WHERE run_id = 'real-android'
 ```
 
+## Against a pretrained LLM
+
+Qwen/Qwen2.5-0.5B-Instruct (494 M parameters, 383 times Sluice), prompted with the schema and two examples, then fine-tuned with a rank-16 LoRA adapter (8,798,208 trainable parameters, 1.8% of the model) on 9,000 training incidents for 1 epoch: 7.3 minutes on a Tesla T4, peak GPU memory 8.3 GB. 300 incidents per test set, drawn once with seed 0, the same ones for every system, so Sluice's figures differ slightly from the 900-incident table above. The difference is paired, with a 95% bootstrap interval. The settings were fixed before the run and the final held-out set was scored once; it is one fine-tuning run. The LLM decodes freely, without Sluice's schema constraint: *valid* is the share of its outputs that parse and pass the schema, *invented* the share with a copied field whose value is not in the input. Speed, on the same Colab machine: the fine-tuned LLM takes 2,773 ms for one incident on the Tesla T4 and about 156 ms per incident in batches of 32 (adapter not merged, plain `generate`; not optimised); Sluice takes 39.6 ms on that machine's CPU. Measured 2026-12-23 with transformers 5.24.1 and peft 0.22.0.
+
+| Exact match | Sluice | LLM, fine-tuned | Difference, points (95% interval) | LLM, prompted | Baseline | Valid records, fine-tuned LLM | Invented values, fine-tuned LLM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| In distribution | 99.7% | **100.0%** | +0.3 (+0.0 to +1.0) | 2.0% | 89.7% | 100.0% | 0.0% |
+| Held-out, final | 72.3% | **97.7%** | +25.3 (+20.7 to +30.3) | 0.3% | 56.0% | 99.3% | 0.0% |
+| Held-out, dev B | 78.7% | **98.7%** | +20.0 (+15.3 to +24.7) | 1.3% | 81.0% | 100.0% | 0.0% |
+| Held-out, dev A | 39.0% | **82.0%** | +43.0 (+36.3 to +49.7) | 0.0% | 35.0% | 94.7% | 0.0% |
+| Noisy | 91.7% | **95.7%** | +4.0 (+0.3 to +7.7) | 0.7% | 85.7% | 99.0% | 0.3% |
+
+```sql
+web/data/llm_comparison.json (written by notebooks/llm_comparison.ipynb)
+```
+
+## Whole-log mode on the full real Android log
+
+Android_v1 of the Loghub collection (Zhu et al., ISSRE 2023; https://github.com/logpai/loghub): 1,556,425 lines from a real phone, 238,843 at warning level or worse. An evenly spaced sample of 12,000 of those (1,034 distinct messages) went through the model and the gate. The gate kept 259 (2.2%). None of the kept lines came from a component whose name suggests camera, codec or display, so by that measure all are false alarms (the second table shows what it mistook for incidents); 189 of the 259 (73%) are from `Thermal-daemon`. At that rate the whole log would raise about 5,200 false alarms, so whole-log mode is not usable on a real device log as it stands: the gate was fitted on about thirty synthetic kinds of unrelated error and needs real ones. 422 sampled lines came from components that sound in scope (mostly user-interface classes with "Panel" in the name) and the gate kept 0 of them. The log has no labels, so whether it contains an incident of a kind Sluice knows, and whether Sluice would find it, is not measured. The component could not be read for 2,425 lines whose tag is padded with spaces (a parsing slip in this run, fixed in `scripts/real_logs.py` since); it affects the grouping above and the in-scope count, not the gate's decisions. The table lists the components with the most kept lines.
+
+| Component | Sounds like camera, codec or display | Lines examined | Kept by the gate | Highest relevance |
+|---|---:|---:|---:|---:|
+| Thermal-daemon |  | 511 | 189 | 0.99 |
+| (tag not parsed) |  | 2,425 | 26 | 0.98 |
+| UsbDeviceManager |  | 1,436 | 0 | 0.36 |
+| PTM.FileNodeInfo |  | 1,121 | 0 | 0.00 |
+| ActivityManager |  | 745 | 0 | 0.48 |
+| HW-JPEG-DEC |  | 552 | 0 | 0.14 |
+| cr_BindingManager |  | 420 | 0 | 0.00 |
+| PhoneInterfaceManager |  | 309 | 0 | 0.05 |
+| System.err |  | 214 | 0 | 0.53 |
+| hwintelligencewifi |  | 208 | 0 | 0.57 |
+| wpa_supplicant |  | 166 | 0 | 0.69 |
+| HwPhoneLayoutInflater |  | 165 | 0 | 0.01 |
+
+| Line the gate kept | Record Sluice extracted | Relevance |
+|---|---:|---:|
+| `12-17 19:32:30.215  1795  3111 W NetworkStatsFactory: mStatsXtProcUid: /proc/net/comm/stats does not exist!` | `{"sub": "display", "sev": "warn", "comp": "Networ", "evt": "vsync_missed"}` | 0.90 |
+| `12-17 19:33:20.879   802   802 E Thermal-daemon: [Thermal_Hw] temperature_valid, battery : temperature is invalid, invalid temperatrue is 27` | `{"sub": "camera", "sev": "error", "comp": "Thermal-daemon", "evt": "sensor_i2c_fail"}` | 0.98 |
+| `12-17 19:55:47.262   633 21072 E SDK     : <2016-12-17 19:55:47> [ERR] SDK: UE-SeC 2016-12-17 19:55:47:262 Level[ERR] magic[2517518624 1523]:sdkmdm: N` | `{"sub": "camera", "sev": "error", "comp": "Se", "evt": "frame_drop", "dev": "sdkmdm"}` | 0.81 |
+| `12-17 20:11:45.360 21618 22175 E HwOUC   : [Thread-4-5731]isAllFirmwareInSameStatus cacheContents is null, return false(hwouc/HwOucUtility.java:4781)` | `{"sub": "codec", "sev": "error", "comp": "HwO", "evt": "hw_watchdog_reset", "code": "-57"}` | 0.85 |
+| `12-17 20:17:57.944   633 31868 E SDK     : <2016-12-17 20:17:57> [ERR] SDK: UE-SeC 2016-12-17 20:17:57:944 Level[ERR] magic[3365677344 354]:svn_closeA` | `{"sub": "display", "sev": "error", "comp": "Se", "evt": "vsync_missed", "n": "354"}` | 0.98 |
+| `12-17 21:27:45.223  1795 16498 W MediaProcessHandler: remove target not exist, maybe the UI process: uid: 10140, pid: 30234` | `{"sub": "camera", "sev": "warn", "comp": "MediaProcessHandler", "evt": "af_converge_timeout"}` | 0.77 |
+
+```sql
+web/data/llm_comparison.json, key real_logs_full (written by notebooks/llm_comparison.ipynb, part 4)
+```
+
 ## How far the held-out sets are from training
 
 Share of a held-out template's words (three letters or more) that occur in the training messages of the same event. An objective check that the final set was not written to be easier than development set B.

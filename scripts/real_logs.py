@@ -31,7 +31,7 @@ CACHE = ROOT / "artifacts" / "external" / "Android_2k.log"
 # A crude proxy for "this line comes from a subsystem the base model was trained to read" (camera, codec, display):
 # the component name.  It says where a line came from, not whether it is one of the model's event types.
 IN_SCOPE = re.compile(r"camera|codec|omx|stagefright|surfaceflinger|hwcomposer|hwc|display|panel|dsi", re.I)
-TAG = re.compile(r"^\S+ \S+\s+\d+\s+\d+ \w (\S+?):")
+TAG = re.compile(r"^\S+ \S+\s+\d+\s+\d+ \w ([^:]*?)\s*:")   # the tag may be padded with spaces before its colon: "E SDK     : ..."
 
 
 def fetch() -> str:

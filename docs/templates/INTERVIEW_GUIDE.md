@@ -35,9 +35,17 @@ your answers is the one thing that reliably sinks a candidate.
 > and device families it never saw; without the copy mechanism the same model
 > gets {{pct:nocopy.test_final.exact}} there. When a new team shows
 > up, I add their subsystem with a {{kb:lora-ff-r8.update_bytes_fp32}} kB LoRA
-> adapter instead of retraining. It also reads whole log files: a small probe
-> on the encoder decides which error lines are incidents it knows and which
-> belong to someone else. Everything I measured is in one SQLite database
+> adapter instead of retraining. Then I tested my own premise: I fine-tuned a
+> pretrained {{llmd:params_m}} M-parameter LLM with LoRA on the same data, and
+> on the {{llm:n_eval}} held-out incidents both were scored on it gets
+> {{llmpct:splits.test_final.llm_finetuned.exact}} where mine gets
+> {{llmpct:splits.test_final.sluice.exact.0}}. So with a GPU the LLM is the
+> better extractor; mine is {{llmd:params_ratio}} times smaller and answers in
+> tens of milliseconds on a CPU or in a browser tab. It also reads whole log
+> files: a small probe on the encoder decides which error lines are incidents
+> it knows and which belong to someone else; on a real phone log that probe
+> still raises false alarms, which I measured too. Everything is in one
+> SQLite database
 > that the site lets you query. The site is the front end of an API I
 > deployed, with a PostgreSQL database behind it that logs requests and
 > collects the records people confirm or fix, so corrections flow back into
@@ -47,16 +55,16 @@ your answers is the one thing that reliably sinks a candidate.
 
 | The posting says | Where it is in the project |
 |---|---|
-| "Understand the problem statements and define potential LLM-based solutions" | `docs/DESIGN.md` sections 1–3: requirements, six candidate approaches, why this one; cascade to a large LLM in `llm.py` |
-| "Perform literature survey of existing state-of-the-art" | `docs/LITERATURE.md`: 23 verified references, each with what was taken and what was rejected |
+| "Understand the problem statements and define potential LLM-based solutions" | `docs/DESIGN.md` sections 1–3: requirements, six candidate approaches, why this one; a pretrained LLM prompted and fine-tuned on the same task and measured against it (`notebooks/llm_comparison.ipynb`); cascade to a large LLM in `llm.py` |
+| "Perform literature survey of existing state-of-the-art" | `docs/LITERATURE.md`: 24 verified references, each with what was taken and what was rejected |
 | "Identify, implement and test software solutions" | `sluice/` (about 2,000 lines of Python), `tests/` (pytest + JS parity) |
 | "Create and maintain database used for training, evaluation and testing" | `artifacts/sluice.db`, `sluice/schema.sql`, `sluice/db.py`; metrics are SQL views; live SQL console on the site |
 | "Make the solution available to other teams by integrating it into frameworks for AI applications" | REST (`api.py`), MCP server (`mcp_server.py`), LangChain tool (`langchain_tool.py`), CLI; live API on a free host |
 | "Prepare summaries, presentations and documentation" | The datasheet site, README, design doc, results doc |
 | "Framework definition: problem understanding, literature survey, selection of algorithm" | DESIGN.md section 3 options table |
 | "Tool development: implementation, verification, deployment" | Verification = tests + three runtimes held to the same tokens + ablations (copy head, constraint, int8) + bootstrap intervals; deployment = static site on GitHub Pages, NumPy API on Render (`docs/DEPLOY.md`) |
-| "NN fine tuning: optimization of NN parameters and configuration" | `finetune.py`: sweep over LoRA rank, placement, learning rate, label budget; full fine-tune comparison |
-| "Proficiency in Python", "Machine Learning/Deep Learning", "LLM and transformer-based architectures" | Transformer, attention, copy head, LoRA, BPE, training loop all written out by hand |
+| "NN fine tuning: optimization of NN parameters and configuration" | `finetune.py`: sweep over LoRA rank, placement, learning rate, label budget; full fine-tune comparison. LoRA fine-tuning of a pretrained LLM with Hugging Face `transformers` and `peft` in the notebook, including fitting it into a 15 GB GPU |
+| "Proficiency in Python", "Machine Learning/Deep Learning", "LLM and transformer-based architectures" | Transformer, attention, copy head, LoRA, BPE, training loop all written out by hand; a pretrained LLM (Qwen2.5-0.5B-Instruct) prompted, fine-tuned and evaluated |
 | "Multimedia Software team" | Camera / codec / display / audio incidents; open-source Android and mainline Linux component names |
 
 ## Numbers to know cold
@@ -95,8 +103,25 @@ diagnosis from a SQL query over stored predictions.
    that "scanout ran dry" means underrun. That is what the confidence
    threshold and the LLM fallback are for.
 
+7. **Then I tested my own premise.** The whole project assumes a small
+   from-scratch model is the right tool. So I fine-tuned a pretrained
+   {{llmd:params_m}} M-parameter LLM with LoRA on the same {{llm:n_train}}
+   incidents ({{llm:train_minutes}} minutes on a free GPU) and scored it on the
+   same incidents. It won: {{llmpct:splits.test_final.llm_finetuned.exact}}
+   against {{llmpct:splits.test_final.sluice.exact.0}} on the final held-out
+   set, {{llmpct:splits.test_ood.llm_finetuned.exact}} against
+   {{llmpct:splits.test_ood.sluice.exact.0}} on free paraphrase. Prompted
+   without fine-tuning the same LLM gets at most {{llmd:prompted_max}}.
+8. **And I ran it on a real phone log.** On a 2,000-line sample the relevance
+   gate set aside every unrelated warning. On the full
+   {{llmd:real_lines}}-line log it wrongly kept {{llmd:real_kept_pct}} of the
+   lines sampled, {{llmd:real_top_share}} of them one thermal message it had
+   never seen the like of. Synthetic negatives were not enough.
+
 The general lesson, in one sentence: *a model copies what was sampled in
-training and memorises what was enumerated.*
+training and memorises what was enumerated.* And the second one: *measure the
+alternative you argued against; here it was better, and knowing by how much
+and at what cost is worth more than the argument.*
 
 ## Questions you should expect
 
@@ -107,10 +132,15 @@ schema guarantees shape, not that the error code was in the input. I keep the
 LLM as the fallback for inputs the small model is unsure about.
 
 **Why train from scratch instead of fine-tuning a pretrained model?**
-Honest answer: my build environment had two CPU cores and no access to a model
-hub. Given a GPU I would start from a small pretrained model and keep the copy
-constraint and the evaluation. The upside of from-scratch is that I had to
-implement every piece and the model is small enough for a browser.
+I did both, and the fine-tuned pretrained model is more accurate. The
+from-scratch model came first because the build machine had two CPU cores and
+no model hub, and because a model small enough to read end to end is one I
+can explain line by line. Then I
+fine-tuned Qwen2.5-0.5B with LoRA on a free Colab GPU:
+{{llmpct:splits.test_final.llm_finetuned.exact}} against
+{{llmpct:splits.test_final.sluice.exact.0}} on the final held-out set. What
+the from-scratch model keeps is size ({{llmd:params_ratio}} times smaller),
+CPU and browser latency, and a decoder that cannot emit an invalid record.
 
 **What exactly does the copy head do?**
 At each step the decoder state `h` produces (a) a vocabulary distribution
@@ -176,30 +206,79 @@ with the audio adapter merged the held-out AUROC falls to
 {{raw:gate.audio.held_out.probe_auroc}}.
 
 **Has it ever seen a real log?**
-Once, and only one side of the question. I ran whole-log mode on the Android
-sample of the Loghub collection, a real framework log:
+Yes, for false alarms only, and it did not pass. I ran whole-log mode on the
+Android log of the Loghub collection, a real phone. On the 2,000-line sample,
 {{raw:real-android.candidates}} warning and error lines, all from components
-outside my scope (ActivityManager, telephony, keyguard). The gate set aside
-{{raw:real-android.rejected}} of {{raw:real-android.candidates}}; the highest
-score was {{raw:real-android.max_relevance}} against a threshold of 0.72. So
-on real unrelated errors it does not raise false alarms. What that does not
-show is whether it finds real incidents: the sample has none, and my event
-list is my own invention. The honest next step is a few hundred labelled real
-incidents and a fine-tune.
+outside my scope, and the gate set aside every one. On the full log,
+{{llmd:real_lines}} lines, I put an evenly spaced sample of
+{{llmd:real_examined}} warnings and errors through it and the gate wrongly
+kept {{llmd:real_kept}}, {{llmd:real_kept_pct}}. {{llmd:real_top_kept}} of
+those are one `{{llmd:real_top}}` message about an invalid battery
+temperature, which Sluice read, with high relevance, as a camera or codec
+failure.
+At that rate the whole log would raise about {{llmd:real_scaled}} false
+alarms, so whole-log mode is not usable on a device log as it stands. The
+cause is clear: the gate is a 257-parameter probe fitted on about thirty
+synthetic kinds of unrelated error. The likely fix is cheap, and I have not
+done it yet: add real unrelated lines to its training set and refit. What is
+still unmeasured is the other side,
+finding real incidents: the log has no labels and my event list is my own.
 
-**Why train a tiny model instead of using an LLM?**
-Three reasons specific to this problem: logs are proprietary, so a model that
-runs on the device or on premises avoids sending them anywhere; a log file is
-millions of lines, so milliseconds per line on a CPU matter; and the output
-must be exact, which the copy mechanism and the constrained decoder guarantee.
-Then I measured the alternative rather than argue about it:
-`notebooks/llm_comparison.ipynb` prompts a small pretrained model and then
-fine-tunes it with LoRA on the same data, scored on the same incidents.
-Read the Results tab ("Against an LLM") before the interview and know the
-numbers. If the LLM wins on accuracy, say so, and say what it costs: hundreds
-of times the parameters, a GPU, and no guarantee against invented values
-without adding a constraint. If it loses, do not oversell it: it is one small
-model, one run.
+**Your own numbers say the LLM is better. So what would you ship?**
+It depends on where it runs. On a server with a GPU: the fine-tuned LLM, with
+my constrained decoder put on top of it, because unconstrained it returned
+invalid records up to {{llmd:invalid_max}} of the time on the hardest set. On
+a phone, in a browser or on a CPU-only machine: Sluice, at
+{{llm:sluice_cpu_ms}} ms an incident against {{llmd:single_s}} s for the LLM
+on a GPU (about {{llmd:batched_ms}} ms each when batched), and 1.3 MB against
+about {{llmd:size_gb}} GB. And the step that gets both: use the LLM as a
+teacher, label a large amount of varied and real text with it, and train the
+small model on that. The gap is largest exactly where Sluice lacks language
+knowledge, so that is what distillation should buy back.
+
+**Why does the fine-tuned LLM generalise where yours does not?**
+The likely reason is pretraining; I did not run an experiment that isolates
+it. My held-out sets change the wording, the component names and the device
+families. A model pretrained on a large amount of text already relates "ran
+dry" to "underrun" and has seen many kinds of identifier; mine has only its
+{{llm:n_train}} training incidents. In distribution the
+two are level ({{llmpct:splits.test_id.llm_finetuned.exact}} and
+{{llmpct:splits.test_id.sluice.exact.0}}); the gap opens with distance from
+the training wording: {{llmpts:splits.test_noisy.finetuned_minus_sluice.diff}}
+points on noisy input,
+{{llmpts:splits.test_final.finetuned_minus_sluice.diff}} on the final
+held-out set, {{llmpts:splits.test_ood.finetuned_minus_sluice.diff}} on free
+paraphrase.
+
+**Why did prompting the same LLM fail?**
+At most {{llmd:prompted_max}} exact match, with the schema and two worked
+examples in the prompt. Exact match is strict: all eleven fields must be
+right. No more than {{llmd:prompted_valid_max}} of its answers were even
+valid records, and at least {{llmd:prompted_invented_min}} contained a value
+that is not in the log. The likely reason is size: a {{llmd:params_m}} M
+model does not reliably follow a schema with three lists of allowed values
+from a prompt alone. I did not do an error analysis beyond those rates, and I
+did not measure a larger model, which may well do better prompted.
+The point for this project: at a size you can run cheaply, fine-tuning is
+what makes the difference, not the prompt.
+
+**Is that comparison fair?**
+Same {{llm:n_train}} training incidents, same {{llm:n_eval}} test incidents
+per set, settings fixed before the run, final set scored once, paired
+difference with a bootstrap interval. It is unfair to the LLM in two ways: it
+decodes without a constraint and I ran no hyperparameter search. Its speed is
+also unoptimised (adapter not merged, plain `generate`). It is one run of one
+model, so I would not quote the second decimal, but a
+{{llmpts:splits.test_final.finetuned_minus_sluice.diff_lo}}-point lower bound
+is not noise.
+
+**The notebook first crashed with out-of-memory. What happened?**
+(Only if they ask about the notebook.) The first version computed scores over
+the 152,000-token vocabulary for every position of 16 examples at once, about
+6 GB for the scores alone. The loss only uses the answer positions, so I now
+score only those, and run 8 examples per pass with gradients accumulated to a
+batch of 16. Same loss and gradients, checked against the library's own; peak
+memory {{llm:train_peak_gpu_gb}} GB on a 15 GB GPU.
 
 **Walk me through the architecture of the deployed system.**
 A static site on GitHub Pages, a FastAPI service on Render, PostgreSQL on
@@ -322,17 +401,21 @@ identical token ids, for the base model, the unconstrained path and the
 adapter.
 
 **What would you do with real logs?**
-Label a few thousand with a large LLM plus spot checks, keep the schema,
-fine-tune; add real held-out sources as the test set; keep the database and
-the evaluation as they are. Expect the event list to change.
+First refit the relevance gate with real unrelated lines, since that is the
+failure I have measured. Then label a few thousand real incidents with the
+fine-tuned LLM plus spot checks, keep the schema, fine-tune both models; add
+real held-out sources as the test set; keep the database and the evaluation
+as they are. Expect the event list to change.
 
 **What are the weaknesses?**
-Synthetic data; no pretraining; one incident per input, and whole-log mode
-reads one line at a time; greedy decoding; the base model trained once; the
-relevance gate fitted on synthetic "other" lines; no real incident found by it
-yet, only real false alarms avoided; the LLM comparison is one small model and
-one run; the cascade not benchmarked end to end. Say these before you are
-asked.
+Synthetic data; no pretraining, and a fine-tuned pretrained LLM beats it by
+{{llmd:held_gain_min}} to {{llmd:held_gain_max}} points on held-out phrasing;
+the relevance gate raises false alarms on a real phone log
+({{llmd:real_kept_pct}} of unrelated warnings and errors) and no real incident
+has been found by it; one incident per input, and whole-log mode reads one
+line at a time; greedy decoding; the base model trained once; the LLM
+comparison is one small model and one run; the cascade not benchmarked end to
+end. Say these before you are asked.
 
 **Transformer basics they may probe:** scaled dot-product attention and why
 the √d; pre- vs post-layer-norm; why causal masking; what the key/value cache
@@ -363,16 +446,20 @@ right says "API online").
 7. **Data → Live database.** "Every request I just made is here, without its
    text. And here is the correction." Then **Evaluation database**, run
    "Confident but wrong". "I can show you my failures."
-8. **Results** if they want numbers; **How it works** for the diagram.
+8. **Results → Against an LLM.** "I measured the alternative, and it is more
+   accurate. Here is by how much and what it costs." This is the strongest
+   minute of the demo; do not skip it.
+9. **Results** for other numbers; **How it works** for the diagram.
 
 ## Make it yours: changes worth an evening each
 
 * Train the no-copy ablation for twice as many steps and see how much of the
   gap is under-training: `python -m sluice.train --run nocopy --no-copy
   --steps 10000 --lr 2e-3`, then evaluate, export, `make_results.py`.
-* Collect a few hundred real warning and error lines from a public Android
-  log, refit the relevance gate on them (`python -m sluice.gate`), and report
-  what changes.
+* Refit the relevance gate with real unrelated lines: add warning and error
+  lines from the Loghub Android log as "other" examples
+  (`python -m sluice.gate`), then re-run part 4 of the notebook and report the
+  new false-alarm rate. This fixes the one failure measured on real data.
 * Add a fifth subsystem (thermal, modem, storage): templates in `datagen.py`,
   a schema entry, train an adapter, report the numbers.
 * Swap greedy decoding for beam search under the constraint and measure.
@@ -380,6 +467,12 @@ right says "API online").
   to the bootstrap intervals.
 * Replace learned positions with sinusoidal or rotary and see whether long
   noisy inputs improve.
-* Wire a real LLM into `Cascade` and fill in the missing benchmark.
-* Run it on a real public Android log (Loghub has one), label 100 lines by
-  hand, and report how far synthetic training gets you.
+* Put the schema constraint on the fine-tuned LLM's decoding (a
+  `LogitsProcessor` driven by `sluice/constrain.py`) and measure whether its
+  invalid records on dev A go away.
+* Distil: label new, varied text with the fine-tuned LLM, train Sluice on it,
+  and measure how much of the held-out gap closes.
+* Repeat the notebook with two more seeds, or with the 1.5 B model, and report
+  the spread.
+* Label 100 lines of the real Android log by hand and report recall, the side
+  of whole-log mode that is still unmeasured.
