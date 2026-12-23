@@ -150,16 +150,16 @@ select{background:var(--surface);border:1px solid var(--rule);border-radius:7px;
 .led i{width:9px;height:9px;border-radius:50%;background:var(--ink-3)}
 .led[data-s=ok] i{background:var(--good)}.led[data-s=bad] i{background:var(--crit)}.led[data-s=busy] i{background:var(--warn);animation:pulse 1s ease-in-out infinite}
 #rec{padding:4px 0;min-height:164px}
-.frow{display:grid;grid-template-columns:52px minmax(0,1fr) 64px;gap:10px;align-items:center;padding:6px 14px;border-bottom:1px solid var(--rule-2)}
+.frow{display:grid;grid-template-columns:104px minmax(0,1fr) 64px;gap:10px;align-items:center;padding:6px 14px;border-bottom:1px solid var(--rule-2)}
 .frow:last-child{border-bottom:0}
-.frow .k{font-family:var(--mono);font-size:12px;color:var(--ink-3)}
+.frow .k{font-size:13px;color:var(--ink-2)}
 .frow .v{font-family:var(--mono);font-size:13.5px;overflow-wrap:anywhere}
 .frow .v.copy{color:var(--copy);font-weight:550}
 .frow .v.bad{color:var(--crit);text-decoration:underline wavy var(--crit)}
 .frow .c{height:5px;background:var(--rule);border-radius:3px;overflow:hidden}
 .frow .c i{display:block;height:100%;background:var(--ink-2)}
 .frow:hover{background:color-mix(in srgb,var(--copy-line) 10%,transparent)}
-@media (max-width:520px){.frow{grid-template-columns:44px minmax(0,1fr) 40px;gap:8px;padding:6px 10px}.frow .v{font-size:12.8px}.playbody{padding:12px}.playbar{padding:10px 12px}}
+@media (max-width:520px){.frow{grid-template-columns:92px minmax(0,1fr) 34px;gap:8px;padding:6px 10px}.frow .v{font-size:12.8px}.playbody{padding:12px}.playbar{padding:10px 12px}}
 .recfoot{margin-top:10px;font-size:13.5px;color:var(--ink-2)}
 .recacts{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}
 .recacts .ask{font-size:13px;color:var(--ink-2);margin-left:6px}
@@ -320,17 +320,103 @@ pre.code{margin:0;background:var(--code-bg);color:var(--code-ink);border:1px sol
 details.more{margin-top:14px}
 details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(--ink-2);margin-bottom:10px}
 .foot span:first-child{color:var(--ink-2)}
+
+/* ---- start page ---- */
+.hero{padding:22px 0 4px;max-width:860px}
+.hero h1{font-size:clamp(31px,5.4vw,52px);font-weight:680;line-height:1.04;letter-spacing:-.036em}
+.hero .lead{font-size:clamp(16px,1.55vw,19px);line-height:1.5;color:var(--ink-2);margin:16px 0 0;max-width:62ch}
+.cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+.btn.big{padding:12px 20px;font-size:15.5px;border-radius:10px;text-decoration:none;display:inline-flex;align-items:center}
+.ba{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr);gap:16px;align-items:center;margin:36px 0 6px;background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:20px 22px 18px;box-shadow:var(--shadow)}
+.ba pre{margin:0;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font:13.5px/1.6 var(--mono)}
+.ba-arrow svg{width:40px;height:40px;color:var(--accent)}
+dl.form{display:grid;grid-template-columns:max-content minmax(0,1fr);margin:0;padding:4px 16px}
+dl.form dt{color:var(--ink-2);font:14px/1.5 var(--sans);padding:8px 18px 8px 0;border-top:1px solid var(--rule-2)}
+dl.form dd{margin:0;padding:8px 0;font:13.5px/1.6 var(--mono);border-top:1px solid var(--rule-2);overflow-wrap:anywhere}
+dl.form dt:first-of-type,dl.form dt:first-of-type+dd{border-top:0}
+dl.form mark{background:var(--copy-bg);color:var(--copy-ink);border-radius:4px;padding:1px 5px;box-shadow:inset 0 -2px 0 var(--copy-line)}
+.hint{font-size:13px;color:var(--ink-2);margin:9px 0 0}
+@media (max-width:860px){.ba{grid-template-columns:minmax(0,1fr);padding:16px}.ba-arrow{justify-self:center}.ba-arrow svg{transform:rotate(90deg)}}
+.hh{font-size:19px;font-weight:630;margin:38px 0 12px}
+.hfacts{margin-top:0}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{display:grid;grid-template-columns:38px minmax(0,1fr);gap:2px 13px;padding:16px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;text-decoration:none;color:var(--ink);transition:border-color .15s,transform .15s}
+.card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.card[hidden]{display:none}
+.card svg{grid-row:span 2;width:38px;height:38px;padding:9px;border-radius:10px;background:var(--accent-soft);color:var(--accent)}
+.card b{font-size:15.5px;font-weight:620;align-self:end}
+.card span{font-size:13.5px;line-height:1.45;color:var(--ink-2)}
+@media (max-width:900px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.cards{grid-template-columns:minmax(0,1fr)}}
+/* ---- "i" marks and their explanations ---- */
+button.i{all:unset;box-sizing:border-box;display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;border:1.4px solid var(--ink-3);color:var(--ink-2);font:italic 700 11px/1 Georgia,"Times New Roman",serif;cursor:pointer;vertical-align:1px;margin-left:2px;text-transform:none;letter-spacing:0;flex:none}
+button.i:hover,button.i[aria-expanded=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.i:focus-visible,button.more:focus-visible,details.more>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.pop{position:absolute;z-index:70;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:12px;box-shadow:0 14px 36px -12px rgba(16,22,29,.4);padding:13px 15px 14px;font:14px/1.5 var(--sans);text-align:left;white-space:normal}
+.pop b{display:block;font-size:14.5px;margin-bottom:4px}
+.pop p{margin:0;color:var(--ink-2)}
+.seginfo{display:inline-flex;align-items:center}
+.segwrap{display:inline-flex;align-items:center;gap:8px}
+details.lim{border:1px solid var(--rule);border-radius:10px;background:var(--surface);margin:8px 0;max-width:900px}
+details.lim>summary{cursor:pointer;padding:12px 16px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px}
+details.lim>summary::-webkit-details-marker{display:none}
+details.lim>summary::before{content:"+";display:inline-grid;place-items:center;width:20px;height:20px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-weight:700;line-height:1;flex:none}
+details.lim[open]>summary::before{content:"\2212"}
+details.lim>p{margin:0;padding:0 16px 14px 46px;color:var(--ink-2)}
+details.lim>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.lbl>button.i{margin:0 auto 0 7px}
+button.explain{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;margin-top:12px;padding:5px 12px 5px 6px;border:1px solid var(--rule);border-radius:99px;background:var(--surface);color:var(--ink-2);font:550 13px/1.2 var(--sans);cursor:pointer}
+button.explain:hover,button.explain[aria-expanded=true]{border-color:var(--accent);color:var(--ink)}
+button.explain:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button.explain .ei{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font:italic 700 11.5px/1 Georgia,"Times New Roman",serif}
+button.explain[hidden]{display:none}
+/* ---- less text at once ---- */
+p.fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+p.fold.open{display:block}
+button.more{all:unset;cursor:pointer;color:var(--link);font-size:13px;font-weight:560;margin:1px 0 10px;display:inline-block}
+button.more:hover{text-decoration:underline}
+details.more{margin:10px 0 0}
+details.more>summary{cursor:pointer;color:var(--link);font-weight:560;font-size:14px;list-style:none;display:inline-flex;gap:7px;align-items:center}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:"+";display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-weight:700;line-height:1}
+details.more[open]>summary::before{content:"\2212"}
+details.more>p{margin-top:8px}
+#hood{margin-top:14px}#hood>.hood{margin-top:10px}
+/* ---- Back / Next ---- */
+.pager{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:40px;padding-top:18px;border-top:1px solid var(--rule)}
+.pager:empty{display:none}
+.pager .btn{text-decoration:none}
+/* ---- the tour ---- */
+button.pill{background:none;cursor:pointer;font-family:inherit;padding:3px 11px}
+button.pill:hover{border-color:var(--ink-3);color:var(--ink)}
+.tourbar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--ink);color:var(--bg);box-shadow:0 -10px 30px -14px rgba(0,0,0,.45)}
+.tourbar[hidden]{display:none}
+.tour-in{max-width:1160px;margin:0 auto;padding:13px 20px 14px;display:flex;gap:12px 22px;align-items:center;flex-wrap:wrap}
+.tour-txt{flex:1 1 440px;min-width:0}
+#tour-n{font-size:12.5px;opacity:.68;margin-right:10px;font-variant-numeric:tabular-nums}
+#tour-t{font-size:15px;font-weight:620}
+#tour-s{margin:4px 0 0;font-size:15.5px;line-height:1.45;max-width:86ch}
+.tour-btns{display:flex;gap:8px}
+.tourbar .btn.ghost{color:inherit;border-color:color-mix(in srgb,currentColor 38%,transparent)}
+.tourbar .btn.ghost:hover{border-color:currentColor}
+body.touring .page{padding-bottom:190px}
+/* ---- glossary ---- */
+dl.gloss{display:grid;grid-template-columns:minmax(150px,230px) minmax(0,1fr);gap:0 22px;margin:14px 0 0;max-width:980px}
+dl.gloss dt{font-weight:600;padding:10px 0;border-top:1px solid var(--rule-2)}
+dl.gloss dd{margin:0;padding:10px 0;color:var(--ink-2);border-top:1px solid var(--rule-2)}
+@media (max-width:640px){dl.gloss{grid-template-columns:minmax(0,1fr)}dl.gloss dd{border-top:0;padding-top:0}}
 </style>
 </head>
 <body>
 
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="#/try" aria-label="Sluice, start page">
+    <a class="brand" href="#/home" aria-label="Sluice, start page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="var(--accent)"/><path d="M6 7.5h12M6 12h8M6 16.5h4.5" stroke="var(--accent-ink)" stroke-width="2.2" stroke-linecap="round"/><circle cx="17.2" cy="16.5" r="1.7" fill="var(--copy-line)"/></svg>
       <span>Sluice</span>
     </a>
     <nav class="nav" id="nav" aria-label="Sections">
+      <a href="#/home" data-view="home">Start</a>
       <a href="#/try" data-view="try">Try it</a>
       <a href="#/results" data-view="results">Results</a>
       <a href="#/how" data-view="how">How it works</a>
@@ -339,6 +425,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
       <a href="#/about" data-view="about">About</a>
     </nav>
     <div class="tools">
+      <button class="pill" id="tour-btn" type="button" title="A guided walk through the site, with a sentence to say at each stop">Tour</button>
       <a class="pill" id="apipill" href="#/api" data-s="none" title="State of the backend API"><i></i><span id="apipill-t">API</span></a>
       <span id="mast-links"></span>
       <button class="icon" id="theme" type="button" aria-label="Switch theme">
@@ -352,20 +439,70 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
 <main class="page" id="main">
 
 <!-- ================================================================ Try it -->
-<section class="view" id="v-try" data-view="try">
+<section class="view" id="v-home" data-view="home">
+  <div class="hero">
+    <h1>Messy device logs in. Clean records out.</h1>
+    <p class="lead">When a phone's camera, video or screen fails, its software writes a line of text. Sluice reads those lines and fills in a small form for each failure, so failures can be counted, searched and compared.</p>
+    <div class="cta">
+      <a class="btn big" href="#/try">Try it yourself</a>
+      <button class="btn ghost big" id="tour-start" type="button">Take the two-minute tour</button>
+    </div>
+  </div>
+
+  <div class="ba">
+    <div>
+      <p class="lbl" data-info="log">What the device wrote</p>
+      <pre class="well" id="h-log">&lt;3&gt;[ 5739.303916] exynos-is: sensor imx766 i2c transfer failed on bus 2 rc=-110</pre>
+    </div>
+    <div class="ba-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+    <div>
+      <p class="lbl" data-info="record">What Sluice fills in</p>
+      <dl class="form well" id="h-rec">
+        <dt data-info="sub">Part of the device</dt><dd data-k="sub">camera</dd>
+        <dt data-info="sev">How serious</dt><dd data-k="sev">error</dd>
+        <dt data-info="evt">What happened</dt><dd data-k="evt">sensor_i2c_fail</dd>
+        <dt data-info="comp">Written by</dt><dd data-k="comp"><mark>exynos-is</mark></dd>
+        <dt data-info="dev">Hardware part</dt><dd data-k="dev"><mark>imx766</mark></dd>
+        <dt data-info="code">Error code</dt><dd data-k="code"><mark>-110</mark></dd>
+      </dl>
+      <p class="hint">Amber values are copied from the text, so they cannot be made up.</p>
+    </div>
+  </div>
+
+  <h2 class="hh">The short version</h2>
+  <div class="facts hfacts">
+    <div><b id="h-id">–</b><span data-info="indist">of records fully right on familiar wording</span></div>
+    <div><b id="h-final">–</b><span data-info="heldfinal">fully right on wording it has never seen</span></div>
+    <div id="h-llm-box" hidden><b id="h-llm">–</b><span data-info="llmft">for a language model <span id="h-ratio"></span> times its size, on the same test</span></div>
+    <div><b id="h-size">–</b><span data-info="int8">is the whole model. It runs in this browser tab</span></div>
+  </div>
+
+  <h2 class="hh">Where to look</h2>
+  <div class="cards">
+    <a class="card" href="#/try"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg><b>Try it</b><span>Paste a log line, or a whole log file, and see the records.</span></a>
+    <a class="card" href="#/results"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><b>How accurate is it?</b><span>Scores on wording it has and has not seen, with charts.</span></a>
+    <a class="card" href="#/results/llm" id="h-card-llm" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="15" r="3"/><circle cx="16" cy="9" r="6"/></svg><b>Against a bigger AI model</b><span>The same test, given to a language model hundreds of times larger.</span></a>
+    <a class="card" href="#/how"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h4a3 3 0 0 1 3 3v4"/></svg><b>How it works</b><span>The model in one diagram, and the two ideas that keep its answers exact.</span></a>
+    <a class="card" href="#/data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg><b>The data behind it</b><span>Every example and every prediction, in a database you can question.</span></a>
+    <a class="card" href="#/about/limits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.1"/></svg><b>What it cannot do</b><span>The limits, written down with numbers.</span></a>
+  </div>
+</section>
+
+<section class="view" id="v-try" data-view="try" hidden>
   <div class="vh">
-    <h1>Raw multimedia logs in, structured incident records out</h1>
-    <p>Sluice is a <span id="m-params">1.29 M</span>-parameter transformer, written and trained from scratch. It reads camera, video codec, display and audio log lines and fills in a typed record. Error codes, device names and other values are copied out of the input, and a schema state machine makes a malformed record impossible.</p>
+    <h1>Paste a log line. Get a record.</h1>
+    <p>Pick an example below or paste your own text, then press <b>Extract record</b>.</p>
+    <details class="more"><summary>What is happening here?</summary><p>Sluice is a <span id="m-params">1.29 M</span>-parameter transformer, written and trained from scratch. It reads camera, video codec, display and audio log lines and fills in a typed record. Error codes, device names and other values are copied out of the input, and a schema state machine makes a malformed record impossible.</p></details>
   </div>
 
   <div class="play" id="board">
     <div class="playbar">
-      <div class="seg" role="tablist" aria-label="What to read">
+      <div class="segwrap"><div class="seg" role="tablist" aria-label="What to read">
         <button type="button" role="tab" id="mode-one" aria-selected="true" aria-controls="pane-one">One incident</button>
         <button type="button" role="tab" id="mode-file" aria-selected="false" aria-controls="pane-file">Whole log file</button>
-      </div>
+      </div><span class="seginfo" data-info="mode"></span></div>
       <div class="opts">
-        <label class="sel">Run on <select id="run-where" aria-label="Where the model runs" disabled><option value="server">the API server</option><option value="browser" selected>this tab only</option></select></label>
+        <label class="sel"><span data-info="runwhere">Run on</span> <select id="run-where" aria-label="Where the model runs" disabled><option value="server">the API server</option><option value="browser" selected>this tab only</option></select></label>
         <label class="switch"><input type="checkbox" id="sw-constrain" checked><span>Schema constraint</span></label>
         <label class="switch"><input type="checkbox" id="sw-adapter"><span>Audio adapter</span></label>
         <span class="led" id="led" data-s="busy"><i></i><span id="led-t">Loading</span></span>
@@ -401,6 +538,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
       </div>
       <p id="via" aria-live="polite"></p>
       <p class="meter" id="meter">Loading model</p>
+      <details class="more" id="hood"><summary>Show how the model read it, piece by piece</summary>
       <div class="hood">
         <div>
           <p class="lbl">Input tokens <span>highlighted tokens ended up in the record</span></p>
@@ -412,6 +550,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
         </div>
       </div>
       <p class="tip" id="tip">Edit the numbers, the device name or the error code in the log and extract again: the record follows, because values are copied from the input rather than recalled. Switch the schema constraint off to see what the raw model would have written.</p>
+      </details>
     </div>
 
     <div class="playbody" id="pane-file" role="tabpanel" aria-labelledby="mode-file" hidden>
@@ -463,7 +602,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
 <!-- ================================================================ Results -->
 <section class="view" id="v-results" data-view="results" hidden>
   <div class="vh">
-    <h1>What was measured</h1>
+    <h1 data-info="heldout">What was measured</h1>
     <p>Every number and figure here is a query over the evaluation database, which you can run yourself under <a href="#/data">Data</a>. Hover a chart for values; each has its numbers as a table underneath.</p>
   </div>
   <nav class="sub" aria-label="Results sections">
@@ -476,12 +615,14 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
   </nav>
 
   <div class="pane" data-pane="accuracy">
+    <details class="more"><summary>What are the five test sets?</summary>
     <dl class="sets">
       <dt>In distribution</dt><dd>New values in phrasing the model has seen.</dd>
       <dt>Held-out, final</dt><dd>36 message templates, component names and device families written before the final model was trained, and scored once.</dd>
       <dt>Held-out, dev A and dev B</dt><dd>Earlier held-out sets that were read during error analysis, so they count as development data. A is deliberately free paraphrase, B is plain wording.</dd>
       <dt>Noisy</dt><dd>Typos, shouting and two to four unrelated lines, none of which were used in training.</dd>
     </dl>
+    </details>
     <div class="scroll"><table class="tbl" id="perfwide"><thead><tr><th>Exact match, 900 incidents per set</th><th class="r">In distribution</th><th class="r">Held-out, final</th><th class="r">Held-out, dev B</th><th class="r">Held-out, dev A</th><th class="r">Noisy</th><th class="r">Invented values, worst set</th></tr></thead><tbody></tbody></table></div>
     <p class="note" id="signote"></p>
     <div class="figs" id="figs-accuracy"></div>
@@ -534,10 +675,13 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
       <div id="llm-real" hidden>
         <h2 class="gap">Whole-log mode on the full real Android log</h2>
         <p id="llm-real-sum"></p>
+        <details class="more"><summary>Which components did the lines come from?</summary>
         <div class="scroll"><table class="tbl" id="llm-realtbl"><thead><tr><th>Component that logged the lines</th><th>Sounds like camera, codec or display</th><th class="r">Lines examined</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
         <p class="note" id="llm-real-note"></p>
-        <h3>Examples of lines the gate kept</h3>
+        </details>
+        <details class="more"><summary>Show twelve lines the gate kept, and what Sluice read into them</summary>
         <div class="scroll"><table class="tbl" id="llm-realex"><thead><tr><th>Line</th><th>Record Sluice extracted</th><th class="r">Relevance</th></tr></thead><tbody></tbody></table></div>
+        </details>
         <p class="note">Log: Android_v1 of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. The log has no labels; "camera, codec or display component" is judged from the component's name alone.</p>
       </div>
     </div>
@@ -561,7 +705,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
 <!-- ================================================================ How it works -->
 <section class="view" id="v-how" data-view="how" hidden>
   <div class="vh">
-    <h1>How it works</h1>
+    <h1 data-info="transformer">How it works</h1>
     <p>An encoder-decoder transformer with a pointer-generator copy head, trained from scratch in PyTorch on labelled multimedia-pipeline incidents. The same weights run in PyTorch for training, in NumPy behind the API and in JavaScript in this tab; tests hold all three to the same output tokens.</p>
   </div>
   <nav class="sub" aria-label="How it works sections">
@@ -596,7 +740,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
 <!-- ================================================================ Data -->
 <section class="view" id="v-data" data-view="data" hidden>
   <div class="vh">
-    <h1>The databases behind it</h1>
+    <h1 data-info="evaldb">The databases behind it</h1>
     <p>Two databases. The evaluation database holds every labelled sample, training run and prediction, and every reported number is a query over it. The live database is written by the API as it serves requests and collects corrections.</p>
   </div>
   <nav class="sub" aria-label="Data sections">
@@ -641,7 +785,7 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
 <!-- ================================================================ API -->
 <section class="view" id="v-api" data-view="api" hidden>
   <div class="vh">
-    <h1>The backend, and how to call it</h1>
+    <h1 data-info="api">The backend, and how to call it</h1>
     <p>One Python package behind several front ends: a REST API, an MCP server, a LangChain tool and a command line. They share one <code>Extractor</code> object, so every caller gets identical records. The API needs NumPy and FastAPI, not PyTorch.</p>
   </div>
   <div class="api" id="api" data-s="none">
@@ -660,13 +804,14 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
 <!-- ================================================================ About -->
 <section class="view" id="v-about" data-view="about" hidden>
   <div class="vh">
-    <h1>About this project</h1>
+    <h1 data-info="synthetic">About this project</h1>
     <p>What it is for, what it builds on, and where it stops working.</p>
   </div>
   <nav class="sub" aria-label="About sections">
     <a href="#/about/overview" data-sub="overview">Overview</a>
     <a href="#/about/prior" data-sub="prior">Prior work</a>
     <a href="#/about/limits" data-sub="limits">Limitations</a>
+    <a href="#/about/glossary" data-sub="glossary">Glossary</a>
   </nav>
 
   <div class="pane" data-pane="overview">
@@ -711,13 +856,30 @@ details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(-
   </div>
 
   <div class="pane" data-pane="limits" hidden>
-    <ul class="dash" id="limlist"></ul>
+    <p class="keep">Eight limits. Open one for the detail and the numbers.</p>
+    <div id="limlist"></div>
     <h2>Revision history</h2>
     <div class="scroll"><table class="tbl" id="revtbl"><thead><tr><th>Revision</th><th>Change</th></tr></thead><tbody></tbody></table></div>
   </div>
+  <div class="pane" data-pane="glossary" hidden>
+    <p class="keep">Every term used on this site, in plain words. The same explanations open from the small <b>i</b> marks next to a term.</p>
+    <div id="glossary"></div>
+  </div>
 </section>
 
+<nav class="pager" id="pager" aria-label="Previous and next page"></nav>
 </main>
+
+<div class="tourbar" id="tourbar" role="region" aria-label="Guided tour" hidden>
+  <div class="tour-in">
+    <div class="tour-txt"><span id="tour-n"></span><b id="tour-t"></b><p id="tour-s"></p></div>
+    <div class="tour-btns">
+      <button class="btn ghost sm" id="tour-back" type="button">Back</button>
+      <button class="btn sm" id="tour-next" type="button">Next</button>
+      <button class="btn ghost sm" id="tour-end" type="button">End tour</button>
+    </div>
+  </div>
+</div>
 
 <footer class="foot">
   <span id="foot-by">Sluice, an independent portfolio project.</span>

@@ -461,6 +461,14 @@ warm-up and cosine decay; why AdamW; what gradient clipping protects against.
 Open the site a few minutes early so the API is awake (the pill at the top
 right says "API online").
 
+The site carries its own notes. **Tour** (top right) walks through nine stops
+and shows one sentence to say at each; the arrow keys move between stops.
+**Explain this page** under every title says what is on screen, and every
+small **i** opens a plain-words explanation of a term. About → Glossary lists
+them all. If you lose your thread, open one and read it out.
+
+0. **Start page.** "A device writes a line like this when something fails.
+   The tool fills in this form. The amber values are copied from the text."
 1. **Try it.** An extraction is already on screen. Point at the line under
    it: "Answered by the API server; the model in this tab gives the same
    record and draws the token view."

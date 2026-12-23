@@ -6,6 +6,7 @@
 // (sql.js, SQLite compiled to JavaScript, in vendor/).  Figures come from charts.js.
 import { Engine, candidates } from "./engine.js";
 import { figure, groupedBars, dumbbell, lines, scatter, histPair, pct, C, T, readTheme } from "./charts.js";
+import { setupGuide, onRoute as guideRoute } from "./guide.js";
 
 const $ = (id) => document.getElementById(id);
 const J = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); });
@@ -116,7 +117,9 @@ function renderRecord(res, spans) {
   for (const k of KEYS) {
     if (!(k in res.record)) continue;
     const row = el("div", "frow");
-    row.append(el("span", "k", k));
+    const name = el("span", "k", FIELD_NAMES[k] || k);
+    name.title = `Field "${k}" in the record`;
+    row.append(name);
     const v = el("span", "v" + (COPY.has(k) ? " copy" : "") + (bad.has(k) ? " bad" : ""), res.record[k] || "(empty)");
     row.append(v);
     const c = el("span", "c"), ci = el("i");
@@ -538,6 +541,7 @@ function renderTables(S, M, runs, model) {
   set("m-params", (nParams / 1e6).toFixed(2) + " M"); set("f-params", (nParams / 1e6).toFixed(2) + " M");
   const int8 = runs["base-int8"]?.metrics?.bytes_int8, fp32 = runs["base-int8"]?.metrics?.bytes_fp32;
   if (int8) set("f-size", (int8 / 1e6).toFixed(2) + " MB");
+  set("h-id", pct(b.test_id.exact_match)); set("h-final", pct(b.test_final.exact_match)); if (int8) set("h-size", (int8 / 1e6).toFixed(1) + " MB");
   set("f-id", pct(b.test_id.exact_match)); set("f-final", pct(b.test_final.exact_match)); set("f-noisy", pct(b.test_noisy.exact_match));
   if (M.baseline) set("f-bl", ["test_id", "test_final", "test_noisy"].map((s) => pct(M.baseline[s].exact_match)).join(", "));
   const all = SPLITS.map(([s]) => b[s]);
@@ -703,7 +707,8 @@ function renderLLM(d) {
     for (const e of R.examples_kept || []) { const tr = et.insertRow(); tr.insertCell().textContent = e.text; tr.insertCell().textContent = JSON.stringify(e.record); const r = tr.insertCell(); r.className = "r"; r.textContent = e.relevance.toFixed(2); }
     if (!(R.examples_kept || []).length) { const tr = et.insertRow(), x = tr.insertCell(); x.colSpan = 3; x.textContent = "The gate kept no line of the sample."; }
   }
-  // the overview and the real-log section on the confidence tab point here
+  // the start page, the overview and the real-log section on the confidence tab point here
+  $("h-llm-box").hidden = false; $("h-card-llm").hidden = false; $("h-llm").textContent = pct(f.llm_finetuned.exact); $("h-ratio").textContent = ratio;
   const fl = $("f-llm");
   if (fl) { fl.hidden = false; fl.replaceChildren("A pretrained LLM fine-tuned on the same data, ", el("b", "", `${ratio} times`), " the size, gets ", el("b", "", pct(f.llm_finetuned.exact)), ` on held-out phrasing where Sluice gets ${pct(f.sluice.exact[0])} on the same incidents (`, Object.assign(el("a", "", "Results, Against an LLM"), { href: "#/results/llm" }), ")"); }
   const more = $("real-more");
@@ -905,14 +910,14 @@ const REFS = [
   ["Structure generation for extraction", "Lu et al. (UIE), ACL 2022", "https://arxiv.org/abs/2203.12277", "Extraction as text-to-structure generation rather than tagging, which lets one decoder emit enum and copied fields."],
 ];
 const LIMITS = [
-  "Training data is synthetic, and it shows on real logs. On a 2,000-line sample of a real Android log the relevance gate set aside every unrelated warning and error; on a sample of the full 1.5-million-line log it wrongly kept about one in fifty, most of them a single thermal message, which would be thousands of false alarms over the whole log (Results, Against an LLM). Finding incidents in real logs is untested, the event list would differ, and real unrelated lines for the gate, a few hundred labelled real incidents and a fine-tune would be needed before relying on it.",
-  "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches many of those, not all. A small pretrained LLM fine-tuned on the same data gets most of them right: it is 20 to 43 points more accurate on the held-out sets (Results, Against an LLM).",
-  "One incident per input, ASCII text, 160 input tokens. Longer inputs are truncated, not rejected. Whole-log mode reads lines one at a time, so an incident whose evidence is spread over several lines is read without its context.",
-  "The relevance gate is a linear probe fitted on synthetic lines from about thirty kinds of unrelated error. On held-out wording it lets through roughly one unrelated line in five and drops roughly one incident in seven; a real log has far more kinds of unrelated error than it was fitted on. Treat whole-log output as a shortlist.",
-  "Decoding is greedy. The constraint guarantees a well-formed record, not a correct one: a wrong event type is still a valid record.",
-  "The comparison with a pretrained language model (Results, Against an LLM) is one fine-tuning run of one small model with no hyperparameter search, on 300 incidents per test set; that model decodes without a schema constraint and its speed was measured untuned. The cascade that escalates low-confidence inputs to an LLM is tested against a stub only.",
-  "The base model was trained once. Adapters at ranks 4, 8 and 16 and full fine-tuning were repeated with three seeds (Figure 4); every other sweep point is a single run, and differences of a point or two between neighbouring settings are within noise.",
-  "The intervals in the accuracy table cover the sampling of test incidents only. They say nothing about how a retrained model would differ.",
+  ["The training data is generated, not real", "Training data is synthetic, and it shows on real logs. On a 2,000-line sample of a real Android log the relevance gate set aside every unrelated warning and error; on a sample of the full 1.5-million-line log it wrongly kept about one in fifty, most of them a single thermal message, which would be thousands of false alarms over the whole log (Results, Against an LLM). Finding incidents in real logs is untested, the event list would differ, and real unrelated lines for the gate, a few hundred labelled real incidents and a fine-tune would be needed before relying on it."],
+  ["No pretrained language knowledge", "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches many of those, not all. A small pretrained LLM fine-tuned on the same data gets most of them right: it is 20 to 43 points more accurate on the held-out sets (Results, Against an LLM)."],
+  ["One incident at a time, short inputs", "One incident per input, ASCII text, 160 input tokens. Longer inputs are truncated, not rejected. Whole-log mode reads lines one at a time, so an incident whose evidence is spread over several lines is read without its context."],
+  ["The relevance gate was fitted on generated lines", "The relevance gate is a linear probe fitted on synthetic lines from about thirty kinds of unrelated error. On held-out wording it lets through roughly one unrelated line in five and drops roughly one incident in seven; a real log has far more kinds of unrelated error than it was fitted on. Treat whole-log output as a shortlist."],
+  ["A valid record is not always a correct one", "Decoding is greedy. The constraint guarantees a well-formed record, not a correct one: a wrong event type is still a valid record."],
+  ["The LLM comparison is a single run", "The comparison with a pretrained language model (Results, Against an LLM) is one fine-tuning run of one small model with no hyperparameter search, on 300 incidents per test set; that model decodes without a schema constraint and its speed was measured untuned. The cascade that escalates low-confidence inputs to an LLM is tested against a stub only."],
+  ["Most experiments were run once", "The base model was trained once. Adapters at ranks 4, 8 and 16 and full fine-tuning were repeated with three seeds (Figure 4); every other sweep point is a single run, and differences of a point or two between neighbouring settings are within noise."],
+  ["The intervals cover test sampling only", "The intervals in the accuracy table cover the sampling of test incidents only. They say nothing about how a retrained model would differ."],
 ];
 const CODE = {
   REST: () => `# the API is one process: numpy + FastAPI, no PyTorch
@@ -995,7 +1000,11 @@ function renderStatic() {
     tr.insertCell().append(a);
     tr.insertCell().textContent = use;
   }
-  for (const l of LIMITS) $("limlist").append(el("li", "", l));
+  for (const [title, detail] of LIMITS) {
+    const d = el("details", "lim"), body = el("p", "", detail);
+    d.append(el("summary", "", title), body);
+    $("limlist").append(d);
+  }
   const rv = $("revtbl").tBodies[0];
   for (const [r, c] of [["D (this site)", "Whole-log mode run on a real Android log from the Loghub collection, where it raises false alarms. A pretrained language model, prompted and then fine-tuned with LoRA, measured on the same incidents: fine-tuned, it is more accurate than Sluice on held-out phrasing. Sluice's own model and scores unchanged."],
     ["C", "The site became the front end of the API: extraction, log mining and SQL run on the server when it is up, with the in-tab model as the fallback and for the token view. A live database (PostgreSQL in the hosted set-up) logs requests and stores records people confirm or fix. New layout in tabs with light and dark themes. Model and scores unchanged."],
@@ -1196,14 +1205,15 @@ async function loadLive(force = false) {
 }
 
 // ------------------------------------------------------------------ tabs, theme, figure links
-const VIEWS = { try: [], results: ["accuracy", "training", "finetune", "confidence", "llm", "size"], how: ["architecture", "fields"], data: ["evaluation", "live"], api: [], about: ["overview", "prior", "limits"] };
+const FIELD_NAMES = { sub: "Subsystem", sev: "Severity", comp: "Component", evt: "Event", code: "Error code", dev: "Device", codec: "Codec", res: "Resolution", fps: "Frame rate", ms: "Duration, ms", n: "Count" };
+const VIEWS = { home: [], try: [], results: ["accuracy", "training", "finetune", "confidence", "llm", "size"], how: ["architecture", "fields"], data: ["evaluation", "live"], api: [], about: ["overview", "prior", "limits", "glossary"] };
 const LEGACY = { board: "try", features: "about", fields: "how/fields", specs: "results", figures: "results", detail: "how", database: "data", integration: "api", prior: "about/prior", limits: "about/limits" };
 
 function route() {
   let h = location.hash.replace(/^#\/?/, "");
   if (LEGACY[h]) h = LEGACY[h];
   let [view, sub] = h.split("/");
-  if (!VIEWS[view]) view = "try";
+  if (!VIEWS[view]) view = "home";
   if (!VIEWS[view].includes(sub)) sub = VIEWS[view][0] || null;
   const changed = st.route?.view !== view;
   st.route = { view, sub };
@@ -1217,12 +1227,13 @@ function route() {
     if (openTab && subRow.scrollWidth > subRow.clientWidth) subRow.scrollLeft = Math.max(0, openTab.offsetLeft - subRow.offsetLeft - 16);
   }
   document.querySelectorAll("#nav a").forEach((a) => { if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  document.title = { try: "Sluice: structured incident records from raw multimedia logs", results: "Results · Sluice", how: "How it works · Sluice", data: "Data · Sluice", api: "API · Sluice", about: "About · Sluice" }[view];
+  document.title = { home: "Sluice: structured incident records from raw multimedia logs", try: "Try it · Sluice", results: "Results · Sluice", how: "How it works · Sluice", data: "Data · Sluice", api: "API · Sluice", about: "About · Sluice" }[view];
   if (view === "data") { if (sub === "live") loadLive(); else firstQuery(); }
   if (st.pendingFig) {
     const f = $("fig-" + st.pendingFig); st.pendingFig = null;
     if (f) requestAnimationFrame(() => { f.scrollIntoView({ block: "center" }); f.classList.add("flash"); setTimeout(() => f.classList.remove("flash"), 1600); });
   } else if (changed) scrollTo(0, 0);
+  guideRoute(view, sub);
 }
 
 // "Figure 8" anywhere in the prose becomes a link to that figure, whichever tab it lives on.
@@ -1246,6 +1257,7 @@ function linkFigures() {
 
 function setupShell() {
   addEventListener("hashchange", route);
+  setupGuide();
   route();
   const btn = $("theme"), label = () => btn.setAttribute("aria-label", `Switch to ${document.documentElement.dataset.theme === "dark" ? "light" : "dark"} theme`);
   label();

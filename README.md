@@ -199,11 +199,12 @@ MCP (desktop assistants, IDE agents): `{"mcpServers": {"sluice": {"command": "py
 sluice/       schema, tokenizer, data generator, model, constrained decoder, training, fine-tuning,
               evaluation, baseline, statistics, relevance gate, log mining, export, NumPy runtime,
               service, REST API, MCP server, LangChain tool, cascade, CLI
-web/          the site: index.html, app.js, charts.js, engine.js (JS runtime), config.js, fonts,
+web/          the site: index.html, app.js, charts.js, engine.js (JS runtime), guide.js (tour, explanations), config.js, fonts,
               model.json, adapter, data
 tests/        pytest suite and the JavaScript parity check
 scripts/      build_data.py, run_experiments.sh, make_results.py, real_logs.py, configure_site.py, smoke_api.py
 notebooks/    llm_comparison.ipynb: Sluice against a prompted and a LoRA-fine-tuned pretrained LLM (Colab, free GPU)
+              followup.ipynb: three seeds of that comparison, and samples of a real phone log for the relevance gate
 render.yaml   the API as a free Render web service;  .github/workflows/  CI and GitHub Pages
 
 The running system has three parts: the site (static files, `web/`), the API
