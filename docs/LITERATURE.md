@@ -18,12 +18,16 @@ or that the template means "decoder failed to start".
 
 **Benchmarks.** Loghub [2] collected 19 real-world log datasets, from
 distributed systems to mobile systems, and is the base of most parsing
-benchmarks. Its Android logs are generic system logs: nothing in it has
-multimedia incidents with labelled fields. That gap is why this project ships a
-synthetic corpus with a held-out-phrasing split instead of reusing a public one.
-Loghub's Android log is still useful as a negative test: its warnings and errors
-are real and unrelated, so `scripts/real_logs.py` runs whole-log mode over it
-and counts how many the relevance gate wrongly keeps (docs/RESULTS.md).
+benchmarks. Its Android log is a real phone's system log without labels: it
+has warnings and errors from camera, codec, display and audio components, but
+no incident is marked and no field is labelled. That gap is why this project
+ships a synthetic corpus with a held-out-phrasing split instead of reusing a
+public one. The Android log is used here three ways (`scripts/real_logs.py`,
+docs/RESULTS.md): as a negative test, counting how many unrelated warnings and
+errors the relevance gate wrongly keeps; as a source of real unrelated lines to
+refit that gate; and, after its multimedia messages were labelled by reading
+them, as a first check of whether Sluice finds real failures. It does not:
+most real failures in that log are of kinds outside this project's event list.
 
 **LLMs for parsing.** Two recent lines of work replace heuristics with language
 models:
@@ -113,8 +117,13 @@ and plot accuracy against coverage.
 Taken: the cascade design (`sluice/llm.py`) and the risk-coverage analysis
 (Figure 7 on the site), which is how the escalation threshold is chosen.
 
-Honest gap: the large-model side of the cascade was not benchmarked. The build
-environment had no API access, so the code is tested against a stub.
+The cascade was measured afterwards with a fine-tuned small LLM as the second
+stage (`scripts/cascade.py`, docs/RESULTS.md). It matches that LLM on noisy
+input while handing over about a tenth of the incidents, and recovers only part
+of the gap on unseen wording, where the small model is often sure and wrong:
+the cascade is only as good as the first model's confidence. Honest gap: this
+is worked out from the two models' stored answers, and the code path that calls
+a hosted LLM is still tested against a stub.
 
 A different question from "is this answer right" is "is this input mine at
 all". A decoder constrained to a schema cannot abstain, and on a whole log

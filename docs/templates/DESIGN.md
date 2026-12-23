@@ -86,7 +86,8 @@ text ─► tokenizer ─► encoder (3 layers) ─► memory
   confidently wrong on text from outside its world. The gate is a logistic
   regression on the encoder memory, mean- and max-pooled over tokens (256
   inputs, 257 parameters), fitted on incident lines against unrelated
-  warning and error lines with the model frozen. Its threshold keeps 95% of
+  warning and error lines (generated ones, plus about a thousand from a real
+  phone log) with the model frozen. Its threshold keeps 95% of
   validation incidents. Merging an adapter changes the encoder, so each
   adapter ships its own probe.
 * **Whole-log mode** (`mine.py`). Lines at warning level or worse are found by
@@ -207,6 +208,19 @@ so the held-out column is slightly optimistic. And with the audio adapter
 merged the held-out AUROC drops to {{raw:gate.audio.held_out.probe_auroc}}:
 adapting the encoder to a new subsystem makes "not mine" harder to tell.
 
+**On a real log.** Everything above is generated data. On the Loghub Android
+log (about {{x:log_lines_m}} million lines from a real phone) the first gate,
+fitted on generated lines only, kept {{llmd:real_kept_pct}} of the sampled
+warning and error lines, none of them from a multimedia component. Refitted
+with {{x:gate_n_fit}} real unrelated lines from the first half of the log, it
+keeps {{x:gate_after}} of later lines ({{x:gate_before}} before):
+{{x:gate_seen_after}} for components it had examples of, {{x:gate_unseen_after}}
+for the others. The log's own multimedia messages were then read and labelled:
+{{x:media_failures}} of {{x:media_messages}} distinct messages report a
+failure, {{x:media_known}} of them of a kind on Sluice's event list, and the
+gate kept {{x:media_known_kept}} of those. The mechanism holds up; the
+generated data does not transfer. That is the first item of section 10.
+
 **What remains.** Held-out templates that share little vocabulary with the
 event's training messages are still misclassified (per-template table in
 RESULTS.md); dev A, which is built from such templates, is where both systems
@@ -227,6 +241,18 @@ with logs from a source the author has not seen.
 validates; otherwise send the text and the schema to a general LLM. τ is
 chosen from the risk-coverage curve (RESULTS.md): it states, for each share of
 traffic kept local, the accuracy on that share.
+
+`scripts/cascade.py` measures what the cascade would give with the fine-tuned
+LLM of the comparison as the second stage, from both models' stored answers to
+the same 300 incidents per test set (LLM: mean of {{x:seeds}} seeds). With τ =
+0.8, noisy input reaches {{x:casc_noisy_08}} with {{x:casc_noisy_08_sent}} of
+incidents handed over (LLM alone: {{x:casc_noisy_llm}}). The final held-out set
+reaches {{x:casc_final_08}} with {{x:casc_final_08_sent}} handed over, and
+{{x:casc_final_half}} with half handed over, against {{x:llm_final_mean}} for
+the LLM alone. The cascade is bounded by the small model's calibration: on
+unseen wording Sluice is often sure and wrong, and τ = 0.8 catches only
+{{x:caught_final_08}} of its errors there. The two models were not run
+together as one service.
 
 ## 9. Deployment
 
@@ -268,21 +294,30 @@ tokenizer, the schema and the gate), is read by two runtimes besides PyTorch:
 
 ## 10. What I would do next
 
-1. Replace the generator with real logs: LLM-labelled, human-spot-checked,
-   then fine-tune. The pipeline, database and evaluation stay as they are.
+1. Start from real logs. On a real phone log Sluice found none of the
+   {{x:media_known}} real failures of a kind on its event list, and
+   {{x:media_other}} of the {{x:media_failures}} real failure messages were of
+   kinds it has no event for (docs/RESULTS.md). So the event list comes first,
+   derived from real logs, then a few hundred labelled real incidents
+   (LLM-labelled, human-spot-checked), then a fine-tune. The pipeline,
+   database and evaluation stay as they are.
 2. Act on the pretrained-LLM comparison (`notebooks/llm_comparison.ipynb`),
    where a LoRA-fine-tuned Qwen2.5-0.5B scored
-   {{llmpct:splits.test_final.llm_finetuned.exact}} against
+   {{x:llm_final_min}} to {{x:llm_final_max}} over {{x:seeds}} seeds against
    {{llmpct:splits.test_final.sluice.exact.0}} on the final held-out set:
-   constrain its decoding to the schema, repeat it with more seeds and a
-   second model size, and distil it into the small model by labelling varied
-   and real text with it.
-3. Benchmark the cascade end to end with a real LLM.
+   constrain its decoding to the schema, try a second model size, and distil
+   it into the small model by labelling varied and real text with it.
+3. Run the cascade as one service with a real LLM behind it. Its accuracy is
+   worked out from stored answers (section 8); latency and cost under load
+   are not measured. Better calibration of the small model would raise what
+   the cascade recovers.
 4. Whole-log mode reads one line at a time. Group neighbouring lines of the
    same process into one input so multi-line incidents keep their context.
-5. Fit the relevance gate on real "other component" lines. On a real phone
-   log it wrongly kept {{llmd:real_kept_pct}} of the warnings and errors
-   sampled, most of them one message from a thermal daemon (docs/RESULTS.md):
-   thirty synthetic kinds were not enough. A calibrated reject option trained
-   jointly with the decoder is the principled version.
+5. Give the relevance gate real "other component" lines from many devices.
+   Refitting it with {{x:gate_n_fit}} real lines from one phone log cut false
+   alarms on later lines of that log from {{x:gate_before}} to
+   {{x:gate_after}}, but only from {{x:gate_unseen_before}} to
+   {{x:gate_unseen_after}} for components it had no examples of
+   (docs/RESULTS.md). A calibrated reject option trained jointly with the
+   decoder is the principled version.
 6. Several seeds for the base model itself, not only for the adapters.

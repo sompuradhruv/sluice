@@ -5,6 +5,8 @@ Nothing in the documentation is typed by hand: every figure is read from artifac
     python scripts/make_results.py
 """
 import json
+
+import numpy as np
 import re
 import sys
 from pathlib import Path
@@ -73,6 +75,78 @@ def llm_derived():
 
 
 LLMD = llm_derived()
+
+
+def extra_derived():
+    """Numbers from the follow-up work: the gate refitted with real lines, the cascade, three LLM seeds, the real multimedia messages."""
+    out = {}
+    g = RUNS.get("gate", {}).get("metrics", {}).get("base", {})
+    r = g.get("real")
+    if r:
+        a, b = r["generated_only"], r["with_real_lines"]
+        out.update({"log_lines_m": f"{r['log_lines'] / 1e6:.2f}", "gate_n": f"{r['n']:,}", "gate_n_seen": f"{r['n_seen_components']:,}", "gate_n_unseen": f"{r['n_unseen_components']:,}", "gate_n_fit": f"{r['n_fit']:,}",
+                    "gate_before": pct(a["false_alarm_rate"]), "gate_after": pct(b["false_alarm_rate"]), "gate_kept_before": f"{a['kept']:,}", "gate_kept_after": f"{b['kept']:,}",
+                    "gate_seen_before": pct(a["false_alarm_rate_seen_components"]), "gate_seen_after": pct(b["false_alarm_rate_seen_components"]),
+                    "gate_unseen_before": pct(a["false_alarm_rate_unseen_components"]), "gate_unseen_after": pct(b["false_alarm_rate_unseen_components"]),
+                    "gate_worst": b["worst_components"][0]["component"] if b["worst_components"] else "none", "gate_worst_kept": str(b["worst_components"][0]["kept"]) if b["worst_components"] else "0",
+                    "gate_held_kept": pct(g["held_out"]["incidents_kept"]), "gate_held_rejected": pct(g["held_out"]["unrelated_rejected"]),
+                    "gate_n_new": f"{r['n_seen_components_new_messages']:,}", "gate_repeat": f"{r['n_seen_components'] - r['n_seen_components_new_messages']:,}",
+                    "gate_held_kept_before": pct(r["first_gate_on_generated"]["base"]["incidents_kept"]), "gate_held_rejected_before": pct(r["first_gate_on_generated"]["base"]["unrelated_rejected"])})
+    c = RUNS.get("cascade", {}).get("metrics")
+    if c:
+        row = lambda split, t: next(x for x in c["splits"][split]["table"] if x["threshold"] == t)
+        f, n, b_, a_ = (c["splits"][k] for k in ("test_final", "test_noisy", "test_fresh", "test_ood"))
+        out.update({"seeds": str(len(c["seeds"])), "llm_final_mean": pct(f["llm_mean"]), "llm_final_min": pct(f["llm_min"]), "llm_final_max": pct(f["llm_max"]),
+                    "llm_deva_mean": pct(a_["llm_mean"]), "llm_deva_min": pct(a_["llm_min"]), "llm_deva_max": pct(a_["llm_max"]),
+                    "casc_final_08_sent": pct(row("test_final", 0.8)["sent"], 0), "casc_final_08": pct(row("test_final", 0.8)["exact"]),
+                    "casc_final_099_sent": pct(row("test_final", 0.99)["sent"], 0), "casc_final_099": pct(row("test_final", 0.99)["exact"]),
+                    "casc_final_half": pct(f["curve"][10]), "casc_final_sluice": pct(f["sluice"]),
+                    "casc_noisy_08_sent": pct(row("test_noisy", 0.8)["sent"], 0), "casc_noisy_08": pct(row("test_noisy", 0.8)["exact"]), "casc_noisy_llm": pct(n["llm_mean"]), "casc_noisy_sluice": pct(n["sluice"]),
+                    "casc_devb_09_sent": pct(row("test_fresh", 0.9)["sent"], 0), "casc_devb_09": pct(row("test_fresh", 0.9)["exact"]), "casc_devb_llm": pct(b_["llm_mean"]),
+                    "caught_final_08": pct(row("test_final", 0.8)["sluice_wrong_caught"], 0)})
+        if c.get("speed"):
+            out.update({"merged_ms": f"{int(c['speed']['single_request_ms_adapter_merged'] + 0.5):,}", "separate_ms": f"{int(c['speed']['single_request_ms_adapter_separate'] + 0.5):,}"})   # rounded half up, as the site does
+            if LLM:   # an estimate from two measured times, not a measurement of a running cascade
+                est = lambda sent: LLM["sluice_cpu_ms"] + sent * c["speed"]["single_request_ms_adapter_merged"]
+                out.update({"casc_final_08_ms": f"{round(est(row('test_final', 0.8)['sent']), -1):,.0f}", "casc_noisy_08_ms": f"{round(est(row('test_noisy', 0.8)['sent']), -1):,.0f}",
+                            "merged_ms_round": f"{round(c['speed']['single_request_ms_adapter_merged'], -1):,.0f}"})
+    m = RUNS.get("real-media", {}).get("metrics")
+    if m:
+        L = m["by_label"]; k = m["known_kind_summary"]
+        out.update({"media_messages": f"{m['messages']:,}", "media_lines": f"{m['lines']:,}", "media_known": str(L["failure_known_kind"]["messages"]), "media_other": str(L["failure_other_kind"]["messages"]),
+                    "media_failures": str(L["failure_known_kind"]["messages"] + L["failure_other_kind"]["messages"]), "media_not": str(L["not_a_failure"]["messages"]),
+                    "media_unclear": str(L.get("unclear", {}).get("messages", 0)), "media_kept": str(len(m["kept"])), "media_known_kept": str(k["kept"]), "media_known_kept_word": str(k["kept"]) if k["kept"] else "none", "media_event_right": str(k["event_right"]),
+                    "media_full_right": str(k["event_and_component_right"]) if k["event_and_component_right"] else "none"})
+    return out
+
+
+XD = extra_derived()
+
+
+def cascade_short():
+    """Three test sets, one rule: enough for the README."""
+    c = RUNS.get("cascade", {}).get("metrics")
+    if not c:
+        return "_Not measured yet._"
+    i = c["thresholds"].index(0.8)
+    rows = []
+    for sp, name in (("test_noisy", "Noisy"), ("test_final", "Held-out, final"), ("test_ood", "Held-out, dev A")):
+        x, t = c["splits"][sp], c["splits"][sp]["table"][i]
+        rows.append([name, pct(x["sluice"]), f"**{pct(t['exact'])}**", pct(t["sent"], 0), pct(x["llm_mean"])])
+    return md_table(["Test set", "Sluice alone", "Sluice, then the LLM when confidence is below 0.8", "Handed to the LLM", "LLM alone"], rows)
+
+
+def cascade_table():
+    c = RUNS.get("cascade", {}).get("metrics")
+    if not c:
+        return "_Not measured yet: run `notebooks/followup.ipynb`, then `python scripts/cascade.py`._"
+    sets = [(sp, name) for sp, name in SETS if sp in c["splits"]]
+    rows = [["Sluice alone", "0%"] + [pct(c["splits"][sp]["sluice"]) for sp, _ in sets]]
+    for i, t in enumerate(c["thresholds"]):
+        f = c["splits"]["test_final"]["table"][i]
+        rows.append([f"Send to the LLM when confidence is below {t}", pct(f["sent"], 0)] + [f"{pct(c['splits'][sp]['table'][i]['exact'])} ({pct(c['splits'][sp]['table'][i]['sent'], 0)} sent)" for sp, _ in sets])
+    rows.append(["Fine-tuned LLM alone", "100%"] + [pct(c["splits"][sp]["llm_mean"]) for sp, _ in sets])
+    return md_table(["Rule", "Sent to the LLM, final held-out set"] + [name for _, name in sets], rows)
 
 
 def llm_table():
@@ -148,14 +222,27 @@ def cheatsheet():
     if ra:
         rows.append(["Real Android log, 2,000-line sample: unrelated warnings and errors kept by the gate", f"{ra['kept']} of {ra['candidates']}"])
     if LLMD.get("real_kept"):
-        rows.append(["Real Android log, full: unrelated warnings and errors kept by the gate", f"{LLMD['real_kept']} of {LLMD['real_examined']} sampled ({LLMD['real_kept_pct']}); {LLMD['real_top_kept']} are one {LLMD['real_top']} message"])
+        rows.append(["Real Android log, full, first gate: unrelated warnings and errors kept", f"{LLMD['real_kept']} of {LLMD['real_examined']} sampled ({LLMD['real_kept_pct']}); {LLMD['real_top_kept']} are one {LLMD['real_top']} message"])
+    if "gate_after" in XD:
+        rows.append([f"Gate refitted with {XD['gate_n_fit']} real lines: false alarms on {XD['gate_n']} later real lines, before / after", f"{XD['gate_before']} / {XD['gate_after']}"])
+        rows.append(["Same, components it had examples of / components it never saw", f"{XD['gate_seen_before']} to {XD['gate_seen_after']} / {XD['gate_unseen_before']} to {XD['gate_unseen_after']}"])
+    if "media_known" in XD:
+        rows.append(["Real log's multimedia messages, read and labelled: distinct / failures / of a kind Sluice knows", f"{XD['media_messages']} / {XD['media_failures']} / {XD['media_known']}"])
+        rows.append(["Of those known-kind real failures: kept by the gate / right event with the gate off / event and component both right", f"{XD['media_known_kept']} / {XD['media_event_right']} / {XD['media_full_right']} of {XD['media_known']}"])
     if LLM:
         f = LLM["splits"]["test_final"]
         d = f["finetuned_minus_sluice"]
         rows.append([f"Pretrained LLM ({LLM['model'].split('/')[-1]}), fine-tuned with LoRA: held-out final", f"{pct(f['llm_finetuned']['exact'])} against {pct(f['sluice']['exact'][0])} for Sluice on the same {f['n']} incidents ({pts(d['diff'])} points, {pts(d['diff_lo'])} to {pts(d['diff_hi'])})"])
+        if "llm_final_mean" in XD:
+            rows.append([f"Same, {XD['seeds']} more fine-tuning runs: held-out final", f"{XD['llm_final_min']} to {XD['llm_final_max']}, mean {XD['llm_final_mean']} (dev A: {XD['llm_deva_min']} to {XD['llm_deva_max']})"])
+            rows.append(["Cascade, hand over when confidence is below 0.8: noisy", f"{XD['casc_noisy_08']} with {XD['casc_noisy_08_sent']} handed to the LLM (Sluice alone {XD['casc_noisy_sluice']}, LLM alone {XD['casc_noisy_llm']})"])
+            rows.append(["Cascade, same rule: held-out final", f"{XD['casc_final_08']} with {XD['casc_final_08_sent']} handed over; {XD['casc_final_half']} with half handed over (Sluice alone {XD['casc_final_sluice']}, LLM alone {XD['llm_final_mean']})"])
+            rows.append(["Share of Sluice's errors on held-out final with confidence below 0.8", XD["caught_final_08"]])
         rows.append(["Same LLM, only prompted: held-out final", pct(f["llm_prompted"]["exact"])])
         rows.append(["LLM size / LoRA adapter / fine-tuning time", f"{LLMD['params_m']} M parameters ({LLMD['params_ratio']} times Sluice) / {LLM['lora']['trainable_params']:,} trainable ({LLMD['trainable_pct']}) / {LLM['train_minutes']} min on a {LLM['gpu']}"])
         rows.append(["One incident: fine-tuned LLM on the GPU / Sluice on the same machine's CPU", f"{LLM['single_request_ms_gpu']:,.0f} ms ({LLMD['batched_ms']} ms each in batches of 32) / {LLM['sluice_cpu_ms']} ms"])
+        if "merged_ms" in XD:
+            rows.append(["Same LLM with the adapter merged into the weights", f"{XD['merged_ms']} ms ({XD['separate_ms']} ms unmerged in that session)"])
         rows.append(["Fine-tuned LLM without a constraint: valid records / invented values, worst test set", f"{LLMD['valid_min']} / {LLMD['invented_max']}"])
     l = RUNS.get("lora-ff-r8")
     if l:
@@ -179,7 +266,9 @@ def token(m):
     if kind == "params_m":
         return f"{RUNS['base']['config']['params'] / 1e6:.2f}"
     if kind == "table":
-        return {"headline": headline, "cheatsheet": cheatsheet, "llm": llm_table}[arg]()
+        return {"headline": headline, "cheatsheet": cheatsheet, "llm": llm_table, "cascade": cascade_table, "cascade_short": cascade_short}[arg]()
+    if kind == "x":   # {{x:gate_after}}
+        return XD.get(arg, "not measured")
     if kind in ("llm", "llmpct", "llmpts", "llmd"):   # {{llmpct:splits.test_final.llm_finetuned.exact}}, {{llmd:params_ratio}}
         if not LLM:
             return "not measured"
@@ -335,11 +424,33 @@ ORDER BY CASE m.run_id WHEN 'base' THEN 0 WHEN 'baseline' THEN 1 WHEN 'base-unco
                 f"The LLM decodes freely, without Sluice's schema constraint: *valid* is the share of its outputs that parse and pass the schema, *invented* the share with a copied field whose value is not in the input. "
                 f"Speed, on the same Colab machine: the fine-tuned LLM takes {llm['single_request_ms_gpu']:,.0f} ms for one incident on the {llm['gpu']} and about {D['batched_ms']} ms per incident in batches of 32 "
                 f"(adapter not merged, plain `generate`; not optimised); Sluice takes {llm['sluice_cpu_ms']} ms on that machine's CPU. Measured {llm['date']} with transformers {llm['versions']['transformers']} and peft {llm['versions']['peft']}.")
+    cs = RUNS.get("cascade", {}).get("metrics")
+    if cs:
+        seeds = cs["llm_seeds"]
+        section("The fine-tuned LLM over three seeds",
+                md_table(["Exact match"] + [f"Seed {s}" for s in cs["seeds"]] + ["Mean", "Sluice, same incidents"],
+                         [[name] + [pct(v) for v in seeds[sp]["exact"]] + [f"**{pct(cs['splits'][sp]['llm_mean'])}**", pct(cs["splits"][sp]["sluice"])] for sp, name in SETS if sp in seeds]),
+                "SELECT json_extract(metrics, '$.llm_seeds') FROM runs WHERE run_id = 'cascade'  -- per-incident verdicts: web/data/llm_followup.json",
+                f"The fine-tuning of the comparison above, repeated with seeds {', '.join(map(str, cs['seeds'][:-1]))} and {cs['seeds'][-1]}: the seed sets the adapters' starting values and the order of the training data. "
+                f"About {np.mean(cs['train_minutes']):.1f} minutes each. The spread between seeds is several points on the held-out sets, so single-run differences of that size should not be read as real. "
+                + (f"The run in the table above used seed {LLM['seed']} as well, with the same order of training data, and got {pct(LLM['splits']['test_final']['llm_finetuned']['exact'])} on the final held-out set "
+                   f"where seed {cs['seeds'][0]} here got {pct(seeds['test_final']['exact'][0])}: training on a GPU does not repeat bit for bit. " if LLM and LLM.get("seed") == cs["seeds"][0] else "")
+                + (f"One request at a time takes {XD['separate_ms']} ms with the adapter as a separate layer and {XD['merged_ms']} ms with it merged into the weights (Tesla T4)." if "merged_ms" in XD else ""))
+        section("Cascade: Sluice first, the LLM for what it is unsure about", cascade_table(),
+                "SELECT metrics FROM runs WHERE run_id = 'cascade'  (scripts/cascade.py)",
+                f"Each test incident goes to Sluice; if its confidence is below the threshold, the fine-tuned LLM's answer is used instead (mean over the three seeds of the previous section). The thresholds were fixed in advance and nothing was fitted. "
+                f"On noisy but familiar input, sending {XD['casc_noisy_08_sent']} of incidents to the LLM gives {XD['casc_noisy_08']}, as good as the LLM alone ({XD['casc_noisy_llm']}). "
+                f"On unseen wording it helps less: sending {XD['casc_final_08_sent']} of the final held-out set gives {XD['casc_final_08']}, and half of it {XD['casc_final_half']}, against {XD['llm_final_mean']} for the LLM alone. "
+                f"The reason is that Sluice is often confidently wrong on wording it has not seen: a confidence threshold of 0.8 catches {XD['caught_final_08']} of its errors on that set. "
+                f"Worked out from the two models' stored answers; they were not run together as one service. "
+                f"Reproduce: run `notebooks/followup.ipynb` on a GPU, then `python scripts/cascade.py --from sluice_followup.json`, which publishes the LLM's verdicts and keeps the real-log samples out of the repository.")
+    if LLM:
+        llm, D = LLM, LLMD
         r = llm.get("real_logs_full")
         if r and r.get("examined"):
             name = lambda c: "(tag not parsed)" if c["component"] == "?" else c["component"]
             kept_first = sorted(r["components"], key=lambda c: (-c["kept"], -c["lines"]))[:12]
-            section("Whole-log mode on the full real Android log",
+            section("Whole-log mode on the full real Android log, with the first gate",
                     md_table(["Component", "Sounds like camera, codec or display", "Lines examined", "Kept by the gate", "Highest relevance"],
                              [[name(c), "yes" if c["in_scope"] else "", f"{c['lines']:,}", f"{c['kept']:,}", f"{c['max_relevance']:.2f}"] for c in kept_first]) + "\n\n" +
                     md_table(["Line the gate kept", "Record Sluice extracted", "Relevance"],
@@ -349,13 +460,50 @@ ORDER BY CASE m.run_id WHEN 'base' THEN 0 WHEN 'baseline' THEN 1 WHEN 'base-unco
                     f"An evenly spaced sample of {D['real_examined']} of those ({D['real_distinct']} distinct messages) went through the model and the gate. The gate kept {D['real_kept']} ({D['real_kept_pct']}). "
                     + (f"None of the kept lines came from a component whose name suggests camera, codec or display, so by that measure all are false alarms (the second table shows what it mistook for incidents); "
                        f"{D['real_top_kept']} of the {D['real_kept']} ({D['real_top_share']}) are from `{D['real_top']}`. At that rate the whole log would raise about {D['real_scaled']} false alarms, "
-                       f"so whole-log mode is not usable on a real device log as it stands: the gate was fitted on about thirty synthetic kinds of unrelated error and needs real ones. "
+                       f"That gate had been fitted on about thirty synthetic kinds of unrelated error only; the next section refits it with real ones. "
                        if r["kept"] and r["in_scope_kept"] == 0 else f"{D['real_in_scope_kept']} of the kept lines came from components whose names suggest camera, codec or display. ") +
-                    
                     f"{D['real_in_scope']} sampled lines came from components that sound in scope (mostly user-interface classes with \"Panel\" in the name) and the gate kept {D['real_in_scope_kept']} of them. "
-                    f"The log has no labels, so whether it contains an incident of a kind Sluice knows, and whether Sluice would find it, is not measured. "
+                    f"The log has no labels; whether it contains incidents of a kind Sluice knows was checked afterwards by reading its multimedia messages (two sections below). "
+                    f"The later sections count slightly fewer lines for the same file: they count newline characters, while this run counted with `str.splitlines`, which also breaks on a few control characters. "
                     f"The component could not be read for {D['real_unparsed']} lines whose tag is padded with spaces (a parsing slip in this run, fixed in `scripts/real_logs.py` since); "
                     f"it affects the grouping above and the in-scope count, not the gate's decisions. The table lists the components with the most kept lines.")
+    gr = RUNS.get("gate", {}).get("metrics", {}).get("base", {}).get("real")
+    if gr:
+        a, b = gr["generated_only"], gr["with_real_lines"]
+        section("Relevance gate refitted with real lines",
+                md_table(["Later lines of the real log (none from a camera, codec, display or audio component)", "Lines", "Kept by the first gate", "Kept by the refitted gate"],
+                         [["All", f"{gr['n']:,}", f"{a['kept']:,} ({pct(a['false_alarm_rate'])})", f"{b['kept']:,} ({pct(b['false_alarm_rate'])})"],
+                          ["From components the refit saw examples of", f"{gr['n_seen_components']:,}", pct(a["false_alarm_rate_seen_components"]), pct(b["false_alarm_rate_seen_components"])],
+                          ["The same, counting only messages it was not shown", f"{gr['n_seen_components_new_messages']:,}", pct(a["false_alarm_rate_seen_components_new_messages"]), pct(b["false_alarm_rate_seen_components_new_messages"])],
+                          ["From components it never saw", f"{gr['n_unseen_components']:,}", pct(a["false_alarm_rate_unseen_components"]), pct(b["false_alarm_rate_unseen_components"])]]),
+                "SELECT json_extract(metrics, '$.base.real') FROM runs WHERE run_id = 'gate'",
+                f"The first gate was fitted on generated lines only and raised false alarms on a real phone log (previous section). It was refitted with {gr['n_fit']:,} real warning and error lines added as unrelated examples: "
+                f"one per distinct message, from the first half of the Loghub Android log, from half of its components (chosen by a hash of the name), none from a multimedia component. "
+                f"Both gates were then scored on the same {gr['n']:,} lines from the second half of the log. On components the refit had examples of, false alarms go to "
+                f"{pct(b['false_alarm_rate_seen_components'])}; on components it never saw they only fall from {pct(a['false_alarm_rate_unseen_components'])} to {pct(b['false_alarm_rate_unseen_components'])}, "
+                f"and {XD['gate_worst_kept']} of the remaining {b['kept']} are from `{XD['gate_worst']}`. So real examples fix what they cover and do not generalise to unseen kinds of message. "
+                f"A phone repeats itself: {gr['n_seen_components'] - gr['n_seen_components_new_messages']:,} of the {gr['n_seen_components']:,} later lines from known components carry a message the refit had already been shown (numbers aside), "
+                f"so that row mostly measures recognising the same message again; the row for messages it was not shown is the stricter test, and with {gr['n_seen_components_new_messages']} lines a small one. "
+                f"On the generated test lines the refit changes little: {XD['gate_held_kept']} of held-out incidents kept ({XD['gate_held_kept_before']} before), {XD['gate_held_rejected']} of generated unrelated lines rejected ({XD['gate_held_rejected_before']} before). "
+                f"A kept line counts as a false alarm here because its component is not a camera, codec, display or audio one. "
+                f"Reproduce: `python scripts/real_logs.py --full`, then `python -m sluice.gate`.")
+    rm = RUNS.get("real-media", {}).get("metrics")
+    if rm:
+        L = rm["by_label"]
+        name = {"not_a_failure": "Not a failure (traces, status and statistics logged at error level)", "failure_other_kind": "A failure of a kind Sluice has no event for",
+                "failure_known_kind": "A failure of a kind in Sluice's event list", "unclear": "Unclear"}
+        section("The real log's own multimedia messages",
+                md_table(["Reading of the message", "Distinct messages", "Lines", "Messages kept by the gate"],
+                         [[name[k], v["messages"], f"{v['lines']:,}", v["kept_messages"]] for k, v in sorted(L.items(), key=lambda kv: -kv[1]["messages"])]) + "\n\n" +
+                md_table(["Message", "Kind, by reading", "Kept by the gate", "Sluice read it as"],
+                         [["`" + x["message"][:70].replace("|", "/") + "`", x["event"], "yes" if x["kept"] else "no", x["event_read"]] for x in rm["known_kind"]]),
+                "SELECT metrics FROM runs WHERE run_id = 'real-media'; labels in artifacts/real_media_labels.json",
+                f"The real Android log has {rm['lines']:,} warning and error lines from components whose names suggest camera, codec, display or audio: {rm['messages']} distinct messages. "
+                f"Each was labelled by reading it (one reading, a first pass made with an AI assistant and not checked by a domain expert; the labels are in the repository to be checked). "
+                f"{XD['media_failures']} report a failure. Only {XD['media_known']} of those are of a kind in Sluice's event list, which was written for this project and not derived from real logs. "
+                f"The gate kept {XD['media_known_kept']} of those {XD['media_known']}; without the gate, Sluice names the right event for {XD['media_event_right']} and gets event and component name both right for {XD['media_full_right']} (for the three it named correctly, it stopped copying the component name one token early, `VideoCapabiliti`; the real lines have no labels for the other fields). Failures labelled as audio are read with the audio adapter, everything else with the base model. "
+                f"So on this real log whole-log mode finds none of the incidents it could in principle have found. The event list and the training data would have to come from real logs. "
+                f"Reproduce: `python scripts/real_logs.py --full`, then `python scripts/real_media.py`.")
 
     import re
     from sluice import datagen as dg

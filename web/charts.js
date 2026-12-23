@@ -103,7 +103,7 @@ function frame(g, W, H, m, { yTicks, yFmt, yLo, yHi, yLabel, xLabel }) {
 }
 
 // groups: ["A","B"], series: [{name,color,values:[..]}]; values in 0..1 by default
-export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = (v) => pct(v, 0), labelSeries = 0, valueFmt = pct }) {
+export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = (v) => pct(v, 0), labelSeries = 0, valueFmt = pct, maxBar = 22 }) {
   // on a narrow chart a group label wider than its band goes on two lines, split at the space nearest its middle
   const room = (W - 52) / groups.length, wide = (s) => s.length * 6.3 > room - 6;
   const lines = groups.map((gl) => {
@@ -113,7 +113,7 @@ export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = 
   });
   const m = { l: 44, r: 8, t: 18, b: lines.some((l) => l.length > 1) ? 44 : 30 };
   const f = frame(g, W, H, m, { yTicks: niceTicks(0, yHi, 4), yFmt, yLo: 0, yHi });
-  const band = (f.x1 - f.x0) / groups.length, bw = Math.min(22, (band * 0.72) / series.length - 2);
+  const band = (f.x1 - f.x0) / groups.length, bw = Math.min(maxBar, (band * 0.72) / series.length - 2);
   const labels = [];
   groups.forEach((gl, gi) => {
     const cx = f.x0 + band * (gi + 0.5), total = series.length * bw + (series.length - 1) * 2;
@@ -132,7 +132,7 @@ export function groupedBars({ g, W, H, tip }, { groups, series, yHi = 1, yFmt = 
       const hit = svg("rect", { x: x - 1, y: f.y1, width: bw + 2, height: f.y0 - f.y1, fill: "transparent" }, g);
       hit.addEventListener("pointermove", (e) => { bar.setAttribute("opacity", 0.8); tip(e, [`${gl}`, `${s.name}: ${valueFmt(v)}`, ...(lo != null ? [`95% interval ${valueFmt(lo)} to ${valueFmt(hi)}`] : [])]); });
       hit.addEventListener("pointerleave", () => { bar.setAttribute("opacity", 1); tip(null); });
-      if (si === labelSeries) labels.push([x + bw / 2, (hi != null ? f.Y(hi) : y) - 5, valueFmt(v)]);
+      if (labelSeries === "all" || si === labelSeries) labels.push([x + bw / 2, (hi != null ? f.Y(hi) : y) - 5, valueFmt(v)]);
     });
     lines[gi].forEach((part, k) => text(g, cx, f.y0 + 17 + 14 * k, part, { "text-anchor": "middle", fill: T.ink }));
   });

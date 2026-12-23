@@ -26,8 +26,10 @@ pretrained LLM fine-tuned on the same data beats Sluice:
 72.3% exact match on the same held-out
 incidents. Sluice is 383 times smaller and needs no GPU. Both
 are measured here, with the trade-off, under
-[Against a pretrained LLM](#against-a-pretrained-llm). Training data is
-synthetic, and on a real phone log whole-log mode raises false alarms
+[Against a pretrained LLM](#against-a-pretrained-llm), and so is using the two
+together. Training data is synthetic, and on a real phone log Sluice does not
+work yet: unrelated errors raise false alarms, which real examples only partly
+fix, and it found none of the log's real failures of a kind it knows
 ([On real logs](#on-real-logs)).
 
 ## What is in here
@@ -41,6 +43,7 @@ synthetic, and on a real phone log whole-log mode raises false alarms
 | **Live data** | The API logs each request (event type, scores, timing; never the text) and stores records people confirm or fix on the site, validated against the schema and the text. PostgreSQL through SQLAlchemy, SQLite locally; tests run on both (`sluice/live.py`). |
 | **Whole-log mode** | A linear probe on the frozen encoder scores whether a line is an incident the model knows at all, so a full logcat capture can be mined line by line (`sluice/gate.py`, `sluice/mine.py`). |
 | **Evaluation** | In-distribution, held-out-phrasing and noisy test sets; a classical baseline; ablations for the copy head, the schema constraint and int8 quantization; bootstrap intervals and a paired test (`sluice/evaluate.py`, `sluice/baseline.py`, `sluice/stats.py`). |
+| **Against an LLM, and on real logs** | A pretrained LLM prompted and LoRA-fine-tuned on the same data and scored on the same incidents (`notebooks/`), the two chained as a cascade (`scripts/cascade.py`), and three tests on a real phone log, including hand labels for its multimedia messages (`scripts/real_logs.py`, `scripts/real_media.py`). |
 | **Deployment** | The same weights run in three runtimes held to identical output tokens by tests: PyTorch for training, NumPy behind the API (`sluice/runtime_np.py`), and dependency-free JavaScript in the browser (`web/engine.js`). The site is static files on GitHub Pages; the API is a free Render service. |
 | **Integration** | REST API, MCP server, LangChain tool, CLI, and an LLM cascade for low-confidence inputs (`sluice/api.py`, `mcp_server.py`, `langchain_tool.py`, `llm.py`). |
 | **Docs** | [Design](docs/DESIGN.md) · [Literature survey](docs/LITERATURE.md) · [Results](docs/RESULTS.md) · [Deploying](docs/DEPLOY.md) |
@@ -83,11 +86,11 @@ range 91.0% to 93.3%), with the original subsystems at
 
 Whole-log mode: the relevance gate separates incident lines from other
 components' warnings and errors with an area under the ROC curve of
-0.9387 on held-out wording (the decoder's own
+0.9379 on held-out wording (the decoder's own
 confidence manages 0.7776). On generated
 400-line logs with held-out wording it reports incidents with
-90.3% precision and 91.8% recall, and
-71.6% of labelled incidents come back with every field right.
+89.8% precision and 91.8% recall, and
+72.1% of labelled incidents come back with every field right.
 
 It took three training iterations to get here, each driven by reading failures
 in the database and each fixing the data rather than the model. The full
@@ -132,34 +135,74 @@ same ones for every system.
   optimised); it runs in a browser tab; and its decoder cannot return an invalid
   record, where the unconstrained LLM's answers were valid
   94.7% to 100% of the time.
-* **How far to trust it**: one fine-tuning run (7.3 minutes),
-  settings fixed in advance, the final set scored once, 300 incidents per set,
-  all on synthetic data.
+* **How far to trust it**: the table is one fine-tuning run
+  (7.3 minutes), settings fixed in advance, the final set
+  scored once, 300 incidents per set, all on synthetic data. Fine-tuned
+  3 more times ([`notebooks/followup.ipynb`](notebooks/followup.ipynb),
+  seeds 0, 1 and 2) the LLM got 95.0% to 99.0% on
+  the final held-out set, mean 97.7%, so the lead is not one
+  lucky run. The runs differ by several points on the held-out sets, and even
+  the two runs that share a seed differ: training on a GPU does not repeat bit
+  for bit.
 
 The practical reading: with a GPU available, fine-tune the small LLM. Sluice is
-the option for a phone, a browser or a CPU-only machine, and the next step is
-to distil the LLM into it ([docs/DESIGN.md](docs/DESIGN.md)).
+the option for a phone, a browser or a CPU-only machine.
+
+### Using both
+
+The two can be chained: Sluice answers every incident, and only when its
+confidence is below a threshold is the fine-tuned LLM's answer used instead.
+`scripts/cascade.py` works this out from both models' stored answers to the
+same incidents (LLM: mean of 3 seeds; thresholds fixed in advance).
+
+| Test set | Sluice alone | Sluice, then the LLM when confidence is below 0.8 | Handed to the LLM | LLM alone |
+|---|---:|---:|---:|---:|
+| Noisy | 91.7% | **96.2%** | 10% | 96.0% |
+| Held-out, final | 72.3% | **84.1%** | 25% | 97.7% |
+| Held-out, dev A | 39.0% | **65.2%** | 43% | 78.1% |
+
+On noisy but familiar input the pair matches the LLM while the LLM sees one
+incident in ten. On unseen wording it closes only part of the gap, because
+Sluice is often sure and wrong there: a threshold of 0.8 catches
+48% of its errors on the final held-out set. All thresholds
+and test sets are in [docs/RESULTS.md](docs/RESULTS.md). The two models were
+not run together as one service. The other next step is to distil the LLM into
+Sluice ([docs/DESIGN.md](docs/DESIGN.md)).
 
 ### On real logs
 
-Whole-log mode has been run on real data only to count false alarms, and the
-result shows what synthetic training costs.
+Sluice does not work on a real phone log yet. Three tests on the Android logs
+of the [Loghub](https://github.com/logpai/loghub) collection (a
+2,000-line sample and the full log of about
+1.56 million lines) show where it fails.
 
-* On the 2,000-line Android sample of the
-  [Loghub](https://github.com/logpai/loghub) collection, the relevance gate set
-  aside all 173 warning and error lines (none is a
-  multimedia incident).
-* On the full log (1,556,425 lines, 238,843 at
-  warning level or worse), an evenly spaced sample of 12,000
-  went through it. The gate wrongly kept 259
-  (2.2%); 189 of those are a single
-  `Thermal-daemon` message. None of the kept lines came from a camera, codec
-  or display component. At that rate the whole log would raise about
-  5,200 false alarms.
+* **False alarms.** The first relevance gate, fitted on generated lines only,
+  set aside all 173 warning and error lines of the
+  small sample. On the full log it wrongly kept 259 of
+  12,000 sampled lines (2.2%),
+  189 of them a single `Thermal-daemon` message.
+* **The fix, and its limit.** The gate was refitted with 1,011 real
+  unrelated lines from the first half of the log and half of its components.
+  On 7,428 later lines its false alarms fell from 1.6% to
+  0.9%: to 0.0% for components it had examples of,
+  but only from 4.3% to 3.0% for
+  components it had never seen. Real examples fix what they cover.
+* **Finding real failures.** The log has 155 distinct warning
+  and error messages from components that sound like camera, codec, display or
+  audio. Read and labelled one by one, 35 report a failure,
+  and only 6 of those are of a kind in Sluice's event list. The
+  gate kept none of the 6. With the gate off,
+  Sluice names the right event for 3 and gets event and
+  component name both right for none.
 
-The log has no labels, so finding real incidents is not measured at all. The
-gate was fitted on about thirty synthetic kinds of unrelated error; it needs
-real ones before whole-log mode is usable on a device log.
+The event list was written for this project, and real failures are mostly
+other kinds, worded differently. A usable version would start from real logs:
+a real event list, a few hundred labelled real incidents, and a fine-tune. The
+labels are one reading of each message, a first pass made with an AI assistant
+and not checked by a domain expert; they are in
+[`artifacts/real_media_labels.json`](artifacts/real_media_labels.json). The
+logs are downloaded by `scripts/real_logs.py` and not redistributed here.
+Tables: [docs/RESULTS.md](docs/RESULTS.md).
 
 ## Quick start
 
@@ -202,9 +245,10 @@ sluice/       schema, tokenizer, data generator, model, constrained decoder, tra
 web/          the site: index.html, app.js, charts.js, engine.js (JS runtime), guide.js (tour, explanations), config.js, fonts,
               model.json, adapter, data
 tests/        pytest suite and the JavaScript parity check
-scripts/      build_data.py, run_experiments.sh, make_results.py, real_logs.py, configure_site.py, smoke_api.py
+scripts/      build_data.py, run_experiments.sh, make_results.py, real_logs.py, real_media.py, cascade.py,
+              configure_site.py, smoke_api.py
 notebooks/    llm_comparison.ipynb: Sluice against a prompted and a LoRA-fine-tuned pretrained LLM (Colab, free GPU)
-              followup.ipynb: three seeds of that comparison, and samples of a real phone log for the relevance gate
+              followup.ipynb: three more seeds of that comparison, and samples of a real phone log for the relevance gate
 render.yaml   the API as a free Render web service;  .github/workflows/  CI and GitHub Pages
 
 The running system has three parts: the site (static files, `web/`), the API
@@ -222,7 +266,9 @@ docs/         design, literature survey, results, deployment
 
 * The training data is synthetic, generated by `sluice/datagen.py`. Component
   names come from open-source Android and mainline Linux; device identifiers
-  are random. Real logs will need real labels and a fine-tuning pass.
+  are random. On a real phone log it found none of the real failures it could
+  have found (above). Real logs need a real event list, real labels and a
+  fine-tuning pass.
 * The model has no pretrained language knowledge. It generalises to new
   sentences built from familiar vocabulary and fails on paraphrases that share
   little of it (40.2% on the free-paraphrase set;
@@ -230,16 +276,18 @@ docs/         design, literature survey, results, deployment
   the confidence threshold and the LLM cascade are for.
 * A fine-tuned pretrained LLM is 20 to
   43 points more accurate on held-out phrasing (above). That
-  comparison is one small model, one fine-tuning run and 300 incidents per test
-  set. The cascade that escalates low-confidence inputs to an LLM is unit-tested
-  against a stub, not benchmarked end to end.
-* The relevance gate was fitted on synthetic lines from about thirty kinds of
-  unrelated error. On held-out wording it keeps
-  85.3% of incidents and rejects
-  81.3% of unrelated lines. Whole-log
-  output is a shortlist, not a verdict. On a real phone log it wrongly kept
-  2.2% of the unrelated warning and error lines sampled
-  (above), and finding incidents in real logs is unmeasured.
+  comparison is one small model, four fine-tuning runs and 300 incidents per
+  test set. The cascade is worked out from the two models' stored answers; the
+  code path that calls an LLM (`sluice/llm.py`) is unit-tested against a stub,
+  and the two were not run together as one service.
+* The relevance gate was fitted on generated lines and about a thousand real
+  unrelated lines from one phone's log. On held-out generated wording it keeps
+  85.7% of incidents and rejects
+  81.7% of unrelated lines. On the real
+  log it still keeps 3.0% of error lines from components it
+  has no examples of. Whole-log output is a shortlist, not a verdict.
+* The labels for the real log's multimedia messages are one reading, not a
+  domain expert's, on one log from one phone.
 * The base model and the no-copy ablation were each trained once. Three seeds
   were run for the main fine-tuning settings only; the intervals in the tables
   cover sampling of test incidents, not retraining.

@@ -605,17 +605,16 @@ function renderTables(S, M, runs, model) {
     $("gatenote").textContent = "The probe's pooling (mean and max over tokens, not mean alone) was chosen by looking at the held-out lines, so its held-out figures are slightly optimistic. " +
       (A ? `Merging the audio adapter changes the encoder, so the adapter ships its own probe: area under ROC ${A.in_distribution.probe_auroc.toFixed(3)} on seen wording and ${A.held_out.probe_auroc.toFixed(3)} on held-out wording, with ${pct(A.held_out.incidents_kept)} of held-out incidents kept. Adapting the encoder for a new subsystem makes "not mine" harder to tell.` : "");
   }
-  // a real Android log: what the gate did with warnings and errors it has never seen the like of
+  // a real Android log, small sample: what the first gate did with warnings and errors it had never seen the like of (tab "On real logs")
   const R = runs["real-android"]?.metrics;
   if (R?.candidates) {
-    $("real-box").hidden = false;
-    $("real-sum").textContent = `Everything else here is measured on generated data. This is a real framework log from a phone: the ${R.lines.toLocaleString("en-US")}-line Android sample of the Loghub collection, none of which was used for training or for fitting the gate. It has ${R.candidates} lines at warning level or worse (${R.distinct_messages} distinct messages from ${R.components.length} components), ` +
-      (R.in_scope_candidates ? `${R.in_scope_candidates} of them from camera, codec or display components. ` : "and none of them comes from a camera, codec or display component. ") +
-      `The gate set aside ${R.rejected} of the ${R.candidates} and kept ${R.kept}; the highest relevance score was ${R.max_relevance.toFixed(2)}, against a threshold of ${R.threshold.toFixed(2)}. ` +
-      (R.in_scope_candidates ? "" : "So this measures false alarms on real, unrelated warnings and errors, in one small sample. It says nothing about finding real incidents, because this sample contains none.");
+    $("real-sum").textContent = `${R.lines.toLocaleString("en-US")} lines of a real phone's framework log, from the Loghub collection. ${R.candidates} of them are at warning level or worse (${R.distinct_messages} distinct messages from ${R.components.length} components), ` +
+      (R.in_scope_candidates ? `${R.in_scope_candidates} from camera, codec or display components. ` : "none from a camera, codec or display component. ") +
+      `The first gate, fitted on generated lines only, set aside ${R.rejected} of the ${R.candidates} and kept ${R.kept}; the highest relevance score was ${R.max_relevance.toFixed(2)}, against a threshold of ${R.threshold.toFixed(2)}.` +
+      (R.kept ? "" : " No false alarm, but the sample is small and holds only three kinds of component.");
     const rt = $("realtbl").tBodies[0];
     for (const c of R.components) { const tr = rt.insertRow(); tr.insertCell().textContent = c.component; for (const v of [c.lines, c.kept, c.max_relevance.toFixed(2)]) { const d = tr.insertCell(); d.className = "r"; d.textContent = v; } }
-  }
+  } else $("real-box").hidden = true;
   // copy-head ablation, on the How it works tab
   if (M.nocopy && $("ablation")) {
     const a = M.nocopy, u = M["nocopy-unconstrained"], bu = M["base-unconstrained"];
@@ -691,14 +690,14 @@ function renderLLM(d) {
     const top = R.components.reduce((a, b) => (b.kept > a.kept ? b : a)), unparsed = (R.components.find((k) => k.component === "?") || {}).lines || 0;
     const share = R.kept ? Math.round((100 * top.kept) / R.kept) : 0, scaled = Math.round((R.kept / R.examined) * R.candidates / 100) * 100;
     const allFalse = R.kept > 0 && R.in_scope_kept === 0;   // nothing it kept came from a component that even sounds in scope
-    const lead = !R.kept ? `On a real phone log the relevance gate kept none of ${n(R.examined)} warning and error lines. `
-      : allFalse ? `On a real phone log the relevance gate raises false alarms: it kept ${n(R.kept)} of ${n(R.examined)} warning and error lines (${pct(R.kept / R.examined)}), none of them from a camera, codec or display component. `
-      : `On a real phone log the relevance gate kept ${n(R.kept)} of ${n(R.examined)} warning and error lines (${pct(R.kept / R.examined)}); ${n(R.in_scope_kept)} of those came from components that sound like camera, codec or display. `;
+    const lead = !R.kept ? `On the full log the first gate kept none of ${n(R.examined)} warning and error lines. `
+      : allFalse ? `On the full log the first gate raises false alarms: it kept ${n(R.kept)} of ${n(R.examined)} warning and error lines (${pct(R.kept / R.examined)}), none of them from a camera, codec or display component. `
+      : `On the full log the first gate kept ${n(R.kept)} of ${n(R.examined)} warning and error lines (${pct(R.kept / R.examined)}); ${n(R.in_scope_kept)} of those came from components that sound like camera, codec or display. `;
     $("llm-real-sum").replaceChildren(el("b", "", lead),
       `${R.source}: ${n(R.lines)} lines, ${n(R.candidates)} of them at warning level or worse; an evenly spaced sample of ${n(R.examined)} (${n(R.distinct_messages)} distinct messages) went through Sluice and its gate. ` +
       (R.kept ? `${n(top.kept)} of the lines it kept (${share}%) are from ${top.component}. ` : "") +
-      (allFalse ? `At that rate the whole log would raise about ${n(scaled)} false alarms, so whole-log mode is not usable on a device log as it stands. The gate was fitted on about thirty synthetic kinds of unrelated error; it needs real ones. ` : "") +
-      `${n(R.in_scope_candidates)} sampled lines came from components that sound in scope, mostly user-interface classes with "Panel" in the name, and the gate kept ${n(R.in_scope_kept)} of them. The log has no labels, so finding real incidents is not measured.`);
+      (allFalse ? `At that rate the whole log would raise about ${n(scaled)} false alarms. That gate had been fitted on about thirty generated kinds of unrelated error; it needed real ones. ` : "") +
+      `${n(R.in_scope_candidates)} sampled lines came from components that sound in scope, mostly user-interface classes with "Panel" in the name, and the gate kept ${n(R.in_scope_kept)} of them.`);
     const rt = $("llm-realtbl").tBodies[0]; rt.replaceChildren();
     const order = [...R.components].sort((a, b) => b.kept - a.kept || b.lines - a.lines).slice(0, 12);
     for (const k of order) { const tr = rt.insertRow(); tr.insertCell().textContent = k.component === "?" ? "(tag not parsed)" : k.component; tr.insertCell().textContent = k.in_scope ? "yes" : ""; for (const v of [n(k.lines), n(k.kept), k.max_relevance.toFixed(2)]) { const e = tr.insertCell(); e.className = "r"; e.textContent = v; } }
@@ -711,8 +710,109 @@ function renderLLM(d) {
   $("h-llm-box").hidden = false; $("h-card-llm").hidden = false; $("h-llm").textContent = pct(f.llm_finetuned.exact); $("h-ratio").textContent = ratio;
   const fl = $("f-llm");
   if (fl) { fl.hidden = false; fl.replaceChildren("A pretrained LLM fine-tuned on the same data, ", el("b", "", `${ratio} times`), " the size, gets ", el("b", "", pct(f.llm_finetuned.exact)), ` on held-out phrasing where Sluice gets ${pct(f.sluice.exact[0])} on the same incidents (`, Object.assign(el("a", "", "Results, Against an LLM"), { href: "#/results/llm" }), ")"); }
-  const more = $("real-more");
-  if (more && R?.examined) { more.hidden = false; more.replaceChildren(`On the full log, of ${n(R.examined)} warning and error lines sampled, the gate kept ${n(R.kept)} (${pct(R.kept / R.examined)})${R.kept && R.in_scope_kept === 0 ? ", none of them from a camera, codec or display component: false alarms" : ""}. `, Object.assign(el("a", "", "Whole-log mode on the full real Android log"), { href: "#/results/llm" }), "."); }
+}
+
+// Follow-up measurements, each shown only when its run exists: the gate refitted with real lines, the real log's own multimedia
+// messages, three training runs of the LLM, and the cascade (Sluice first, the LLM for what it is unsure about).
+function renderFollowup(runs, S) {
+  const n = (v) => v.toLocaleString("en-US"), p0 = (v) => pct(v, 0), d = st.llm, link = (text, href) => Object.assign(el("a", "", text), { href });
+  const cell = (tr, t, cls = "r") => { const e = tr.insertCell(); e.className = cls; e.textContent = t; return e; };
+  const R2 = runs["real-android"]?.metrics, RF = d?.real_logs_full, GF = S.gate?.base?.real, MD = runs["real-media"]?.metrics, CS = runs.cascade?.metrics;
+
+  // ---- tab: On real logs
+  if (R2?.candidates || RF?.examined || GF || MD) {
+    $("realp-off").hidden = true; $("realp-on").hidden = false; $("sub-real").hidden = false; $("h-card-real").hidden = false;
+    const K = MD?.known_kind_summary, a = GF?.generated_only, b = GF?.with_real_lines, none = (k, of) => (k ? `${k} of the ${of}` : `none of the ${of}`);
+    if (GF && MD) {
+      $("realp-lead").replaceChildren(el("b", "", "On a real phone log, Sluice does not work yet. "),
+        `It was trained on generated logs. On a real log of over ${Math.floor(GF.log_lines / 1e5) / 10} million lines, unrelated errors set off false alarms, which real examples only partly fix. The log's own failures are mostly kinds Sluice has no name for, and it found ${none(K.kept, K.messages)} it could have found.`);
+      $("realp-facts").hidden = false;
+      $("rf-before").textContent = pct(a.false_alarm_rate); $("rf-after").textContent = pct(b.false_alarm_rate); $("rf-found").textContent = `${K.kept} of ${K.messages}`;
+    } else $("realp-lead").replaceChildren(el("b", "", "Everything else on this site is measured on generated logs. "), "This page is the test on a real one. Only part of it has been run for this copy of the site.");
+    if (GF) {
+      $("gatefix").hidden = false;
+      const worst = b.worst_components?.[0], G = S.gate.base, F = GF.first_gate_on_generated?.base, nNew = GF.n_seen_components_new_messages;
+      $("gatefix-sum").replaceChildren(el("b", "", `Real examples cut the false alarms from ${pct(a.false_alarm_rate)} to ${pct(b.false_alarm_rate)}. `),
+        `The gate was refitted with ${n(GF.n_fit)} real warning and error lines as examples of "not mine": one per distinct message, from the first half of the log and from half of its components. Both gates then read the same ${n(GF.n)} lines from the second half of the log, none from a camera, codec, display or audio component, so every line kept is a false alarm. ` +
+        `For components the gate had examples of, false alarms went from ${pct(a.false_alarm_rate_seen_components)} to ${pct(b.false_alarm_rate_seen_components)}. For components it had never seen they only fell from ${pct(a.false_alarm_rate_unseen_components)} to ${pct(b.false_alarm_rate_unseen_components)}` +
+        (worst ? `, and ${n(worst.kept)} of the ${n(b.kept)} lines still kept are from ${worst.component}.` : ".") + " Real examples fix what they cover and do not carry over to new kinds of message.");
+      const t = $("gatefixtbl").tBodies[0]; t.replaceChildren();
+      const rows = [["All", GF.n, `${n(a.kept)} (${pct(a.false_alarm_rate)})`, `${n(b.kept)} (${pct(b.false_alarm_rate)})`],
+        ["Components it had examples of", GF.n_seen_components, pct(a.false_alarm_rate_seen_components), pct(b.false_alarm_rate_seen_components)]];
+      if (nNew != null) rows.push(["Of those, messages it was not shown", nNew, pct(a.false_alarm_rate_seen_components_new_messages), pct(b.false_alarm_rate_seen_components_new_messages)]);
+      rows.push(["Components it never saw", GF.n_unseen_components, pct(a.false_alarm_rate_unseen_components), pct(b.false_alarm_rate_unseen_components)]);
+      for (const [label, cnt, x, y] of rows) { const tr = t.insertRow(); cell(tr, label, ""); cell(tr, n(cnt)); cell(tr, x); cell(tr, y); }
+      $("gatefix-note").textContent = (nNew != null ? `A phone repeats itself: ${n(GF.n_seen_components - nNew)} of the ${n(GF.n_seen_components)} later lines from known components carry a message the refit had already been shown, numbers aside. So that row mostly measures recognising the same message again. The row below it is the stricter test, and with ${n(nNew)} lines a small one. ` : "") +
+        `The gate on this site is the refitted one. On the generated test lines it changed little: it keeps ${pct(G.held_out.incidents_kept)} of held-out incidents` + (F ? ` (${pct(F.incidents_kept)} before)` : "") + ` and rejects ${pct(G.held_out.unrelated_rejected)} of generated unrelated lines` + (F ? ` (${pct(F.unrelated_rejected)} before)` : "") +
+        `. Components were split by a hash of their names. To reproduce: python scripts/real_logs.py --full, then python -m sluice.gate.`;
+    }
+    if (MD) {
+      $("media-box").hidden = false;
+      const L = MD.by_label, fail = (L.failure_known_kind?.messages || 0) + (L.failure_other_kind?.messages || 0);
+      $("media-sum").replaceChildren(el("b", "", `The log has ${fail} distinct real failure messages from multimedia components. ${K.messages} are of a kind Sluice has an event for, and whole-log mode found ${none(K.kept, K.messages).replace(/ of the \d+$/, "")} of them. `),
+        `${n(MD.lines)} warning and error lines of the log come from components whose names suggest camera, codec, display or audio: ${n(MD.messages)} distinct messages, each read and labelled. Most are not failures at all but traces, status lines and statistics written at error level. ` +
+        `With the gate switched off, Sluice names the right event for ${K.event_right} of the ${K.messages} and gets event and component name both right for ${K.event_and_component_right ? K.event_and_component_right : "none"}. Its list of events was written for this project and not taken from real logs, and real logs word failures differently. It needs real labelled incidents to train on.`);
+      const names = { failure_known_kind: "A failure Sluice has an event for", failure_other_kind: "A failure it has no event for", not_a_failure: "Not a failure: a trace or status line", unclear: "Unclear from the message alone" };
+      const t = $("mediatbl").tBodies[0]; t.replaceChildren();
+      for (const k of Object.keys(names)) if (L[k]) { const tr = t.insertRow(); cell(tr, names[k], ""); cell(tr, n(L[k].messages)); cell(tr, n(L[k].lines)); cell(tr, n(L[k].kept_messages)); }
+      const kt = $("mediaknown").tBodies[0]; kt.replaceChildren();
+      for (const x of MD.known_kind) { const tr = kt.insertRow(); cell(tr, x.component, ""); tr.insertCell().append(el("code", "", x.message)); cell(tr, x.event, ""); cell(tr, x.kept ? "yes" : "no", ""); cell(tr, x.event_read + (x.event_right ? " (right event)" : ""), ""); }
+      $("media-known-sum").textContent = `The ${MD.known_kind.length} real failures of a kind Sluice has an event for`;
+      const what = { not_a_failure: "not a failure", failure_other_kind: "a failure of a kind it has no event for", failure_known_kind: "a failure of a known kind", unclear: "unclear" };
+      $("media-note").textContent = `Labels: one reading of each distinct message, a first pass made with an AI assistant and not checked by a domain expert. They are in artifacts/real_media_labels.json, so anyone can check them. ` +
+        (MD.kept.length ? `The gate kept ${MD.kept.length} of the ${n(MD.messages)} messages: ${MD.kept.map((k) => `${k.component} (${n(k.lines)} ${k.lines === 1 ? "line" : "lines"}, ${what[k.label]})`).join(" and ")}. ` : `The gate kept none of the ${n(MD.messages)} messages. `) +
+        "To reproduce: python scripts/real_logs.py --full, then python scripts/real_media.py.";
+    }
+    const more = $("real-more"); more.hidden = false;
+    more.replaceChildren("Everything on this page is measured on generated logs. ", link("See what happened on a real phone's log", "#/results/real"), ".");
+    const fr = $("f-real");
+    if (fr && GF && MD) { fr.hidden = false; fr.replaceChildren("On a real phone log: false alarms on ", el("b", "", pct(b.false_alarm_rate)), ` of unrelated error lines after refitting the gate with real ones (${pct(a.false_alarm_rate)} before), and `, el("b", "", `${K.kept} of ${K.messages}`), " real failures of a known kind found (", link("Results, On real logs", "#/results/real"), ")"); }
+  }
+
+  // ---- tab: Against an LLM, three training runs and the merged adapter
+  if (CS && d) {
+    const sets = SPLITS.filter(([sp]) => CS.llm_seeds[sp] && CS.splits[sp]), f = CS.splits.test_final, k = CS.seeds.length;
+    $("seeds-box").hidden = false;
+    $("seeds-sum").replaceChildren(el("b", "", `Trained ${k} more times, the LLM gets ${pct(f.llm_min)} to ${pct(f.llm_max)} on the final held-out set. `),
+      `The mean is ${pct(f.llm_mean)}, against ${pct(f.sluice)} for Sluice on the same incidents, so its lead does not come from one lucky run. The runs differ by several points on the held-out sets, so a gap of that size between two single runs means little.` +
+      (d.seed === CS.seeds[0] ? ` The run in the table above shares its seed with run 1 here and still differs from it: training on a GPU does not repeat bit for bit.` : ""));
+    const tbl = $("seedstbl"), hr = tbl.tHead.rows[0];
+    hr.replaceChildren(el("th", "", "Exact match"), ...CS.seeds.map((x, i) => el("th", "r", `Run ${i + 1} (seed ${x})`)), el("th", "r", "Mean"), el("th", "r", "Sluice"));
+    tbl.tBodies[0].replaceChildren();
+    for (const [sp, label] of sets) { const tr = tbl.tBodies[0].insertRow(); cell(tr, label, ""); for (const v of CS.llm_seeds[sp].exact) cell(tr, pct(v)); cell(tr, pct(CS.splits[sp].llm_mean)).style.fontWeight = 600; cell(tr, pct(CS.splits[sp].sluice)); }
+    $("llm-meta").textContent = $("llm-meta").textContent.replace("; one fine-tuning run.", `. This table is one fine-tuning run; ${k} more are summarised below.`);
+    $("llm-next").replaceChildren("Two next steps: ", link("use both together", "#/results/cascade"), ", or distil the LLM into Sluice by labelling varied and real text with it and training the small model on that.");
+    if (CS.speed) {
+      const body = $("llm-trade").tBodies[0], tr = body.insertRow(Math.min(3, body.rows.length)), sp = CS.speed;
+      cell(tr, "The same, with the adapter merged into the weights", ""); cell(tr, "does not apply"); cell(tr, `${n(Math.round(sp.single_request_ms_adapter_merged))} ms on the ${d.gpu} GPU`);
+      $("llm-trade-note").textContent = `Merging the adapter into the weights roughly halves the LLM's time for a single request (${n(Math.round(sp.single_request_ms_adapter_separate))} ms before, in the same session). Generation is still the library's plain loop. A tuned server would be faster; it would still need the GPU.`;
+    }
+  }
+
+  // ---- tab: Using both
+  if (CS) {
+    $("casc-off").hidden = true; $("casc-on").hidden = false; $("sub-cascade").hidden = false; $("h-card-casc").hidden = false;
+    const sets = SPLITS.filter(([sp]) => CS.splits[sp]), at = (sp, t) => CS.splits[sp].table.find((x) => x.threshold === t), T = CS.thresholds.includes(0.8) ? 0.8 : CS.thresholds[0];
+    const f = CS.splits.test_final, nz = CS.splits.test_noisy, f8 = at("test_final", T), n8 = at("test_noisy", T), k = CS.seeds.length;
+    $("casc-lead").replaceChildren(el("b", "", "Sluice answers first and hands over only what it is unsure about. "),
+      `When its confidence is below a threshold, the fine-tuned LLM's answer is used instead. On familiar input this reaches the LLM's accuracy while the LLM sees about one incident in ten. On wording Sluice has never seen it closes only part of the gap, because Sluice is sometimes sure and wrong.`);
+    $("cf-noisy").textContent = pct(n8.exact); $("cf-noisy-t").textContent = `on noisy input with ${p0(n8.sent)} of incidents handed to the LLM. The LLM alone gets ${pct(nz.llm_mean)}`;
+    $("cf-final").textContent = pct(f8.exact); $("cf-final-t").textContent = `on never-seen wording with ${p0(f8.sent)} handed over. Sluice alone gets ${pct(f.sluice)}, the LLM alone ${pct(f.llm_mean)}`;
+    $("cf-caught").textContent = p0(f8.sluice_wrong_caught); $("cf-caught-t").textContent = `of Sluice's mistakes on never-seen wording come with confidence below ${T}. The rest it is sure about, so they are never handed over`;
+    const hr = $("casctbl").tHead.rows[0], tb = $("casctbl").tBodies[0];
+    hr.replaceChildren(el("th", "", "Hand over to the LLM when Sluice's confidence is"), ...sets.map(([, label]) => el("th", "r", label)));
+    tb.replaceChildren();
+    const line = (label, vals) => { const tr = tb.insertRow(); cell(tr, label, ""); for (const [v, small] of vals) { const c = cell(tr, v); if (small) c.append(el("small", "", small)); } };
+    line("never: Sluice alone", sets.map(([sp]) => [pct(CS.splits[sp].sluice)]));
+    CS.thresholds.forEach((t, i) => line(`below ${t}`, sets.map(([sp]) => { const x = CS.splits[sp].table[i]; return [pct(x.exact), `${p0(x.sent)} handed over`]; })));
+    line("always: the LLM alone", sets.map(([sp]) => [pct(CS.splits[sp].llm_mean)]));
+    const ms = d && CS.speed ? d.sluice_cpu_ms + f8.sent * CS.speed.single_request_ms_adapter_merged : null;
+    $("casc-note").textContent = `${CS.n_eval} incidents per test set, the same ones as on the tab before; the LLM's figures are the mean of ${k} training runs. The thresholds were fixed in advance and nothing was tuned on these sets. ` +
+      `This is worked out from each model's stored answers to the same incidents: the two were not run together as one service, and the hosted API does not call an LLM. ` +
+      (ms ? `From the two measured times, handing over ${p0(f8.sent)} of single requests would average about ${n(Math.round(ms / 10) * 10)} ms an incident, against ${n(Math.round(CS.speed.single_request_ms_adapter_merged / 10) * 10)} ms for the LLM alone; that is an estimate, not a measurement.` : "");
+    const fc = $("f-casc");
+    if (fc) { fc.hidden = false; fc.replaceChildren("Used together, Sluice first and the LLM for low-confidence answers: ", el("b", "", pct(n8.exact)), ` on noisy input with ${p0(n8.sent)} handed over, `, el("b", "", pct(f8.exact)), ` on held-out phrasing with ${p0(f8.sent)} handed over (`, link("Results, Using both", "#/results/cascade"), ")"); }
+  }
 }
 
 function renderIteration(S, M) {
@@ -728,7 +828,7 @@ function renderIteration(S, M) {
   for (const [h, t] of paras) { const p = el("p"); p.append(el("b", "", h), t); host.append(p); }
 }
 
-const FIG_GROUPS = ["accuracy", "training", "finetune", "confidence", "llm"];
+const FIG_GROUPS = ["accuracy", "training", "finetune", "confidence", "llm", "cascade", "real"];
 function renderFigures(S, M, runs, tlog) {
   st.figArgs = [S, M, runs, tlog];
   const H = Object.fromEntries(FIG_GROUPS.map((g) => [g, $("figs-" + g)]));
@@ -840,6 +940,26 @@ function renderFigures(S, M, runs, tlog) {
       draw: (ctx) => histPair(ctx, { rows, threshold: G.threshold, xLabel: "Relevance score from the probe" }) });
   }
   drawLLM();
+  // 11. the cascade: accuracy against the share of incidents handed to the LLM
+  const CS = runs.cascade?.metrics;
+  if (CS) {
+    const cols = { test_id: C.s1, test_final: C.s2, test_ood: C.s3, test_noisy: C.s4 }, short = { test_id: "in-dist.", test_final: "final", test_ood: "dev A", test_noisy: "noisy" };
+    const series = SPLITS.filter(([sp]) => cols[sp] && CS.splits[sp]).map(([sp, name]) => ({ name, short: short[sp], color: cols[sp], points: CS.shares.map((x, i) => ({ x, y: CS.splits[sp].curve[i] })) }));
+    figure(H.cascade, { num: ++n, title: "Accuracy against the share of incidents handed to the LLM", caption: `Incidents are handed over least confident first. Left edge: Sluice alone. Right edge: the fine-tuned LLM alone (mean of ${CS.seeds.length} training runs). ${CS.n_eval} incidents per set.`, legend: series,
+      table: { head: ["Handed to the LLM", ...series.map((s) => s.name)], rows: CS.shares.map((x, i) => [pct(x, 0), ...series.map((s) => pct(s.points[i].y))]) },
+      draw: (ctx) => lines(ctx, { series, xLabel: "Share of incidents handed to the LLM, least confident first", xFmt: (v) => pct(v, 0), xTicks: [0, 0.25, 0.5, 0.75, 1], markers: false, yLo: Math.max(0, Math.floor(Math.min(...series.flatMap((s) => s.points.map((p) => p.y))) * 10) / 10), tipFmt: (x) => `hand over the least confident ${pct(x, 0)}` }) });
+  }
+  // 12. the gate before and after it was shown real lines
+  const GF = S.gate?.base?.real;
+  if (GF) {
+    const a = GF.generated_only, b = GF.with_real_lines, keys = ["false_alarm_rate", "false_alarm_rate_seen_components", "false_alarm_rate_unseen_components"];
+    const groups = ["All unrelated components", "Components it had examples of", "Components it never saw"];
+    const series = [{ name: "First gate, generated lines only", color: C.s3, values: keys.map((k) => a[k]) }, { name: "Refitted with real lines", color: C.s1, values: keys.map((k) => b[k]) }];
+    const top = Math.max(0.01, Math.ceil(Math.max(...series.flatMap((s) => s.values)) * 100) / 100);
+    figure(H.real, { num: ++n, title: "False alarms on later lines of the real log", caption: `Share of ${GF.n.toLocaleString("en-US")} real warning and error lines from unrelated components that each gate kept. Lower is better.`, height: 250, legend: series,
+      table: { head: ["Gate", ...groups], rows: series.map((s) => [s.name, ...s.values.map((v) => pct(v))]) },
+      draw: (ctx) => groupedBars(ctx, { groups, series, yHi: top, labelSeries: "all", maxBar: 34 }) });
+  }
 }
 
 const cssv = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -910,12 +1030,13 @@ const REFS = [
   ["Structure generation for extraction", "Lu et al. (UIE), ACL 2022", "https://arxiv.org/abs/2203.12277", "Extraction as text-to-structure generation rather than tagging, which lets one decoder emit enum and copied fields."],
 ];
 const LIMITS = [
-  ["The training data is generated, not real", "Training data is synthetic, and it shows on real logs. On a 2,000-line sample of a real Android log the relevance gate set aside every unrelated warning and error; on a sample of the full 1.5-million-line log it wrongly kept about one in fifty, most of them a single thermal message, which would be thousands of false alarms over the whole log (Results, Against an LLM). Finding incidents in real logs is untested, the event list would differ, and real unrelated lines for the gate, a few hundred labelled real incidents and a fine-tune would be needed before relying on it."],
-  ["No pretrained language knowledge", "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches many of those, not all. A small pretrained LLM fine-tuned on the same data gets most of them right: it is 20 to 43 points more accurate on the held-out sets (Results, Against an LLM)."],
+  ["The training data is generated, not real", "Training data is synthetic, and it shows on real logs. On a real phone log of over 1.5 million lines the first relevance gate wrongly kept about one unrelated error line in sixty. Refitting it with real lines brought that to about one in a hundred, nearly all of them from a component it had no examples of. Of the real failure messages from that log's multimedia components only six are of a kind Sluice has an event for, and whole-log mode found none of them (Results, On real logs). The event list would have to come from real logs, with a few hundred labelled real incidents to train on."],
+  ["No pretrained language knowledge", "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches about half of those on the final held-out set, not all. A small pretrained LLM fine-tuned on the same data gets most of them right: it is 20 to 43 points more accurate on the held-out sets (Results, Against an LLM), and handing it the low-confidence answers recovers part of that gap (Results, Using both)."],
   ["One incident at a time, short inputs", "One incident per input, ASCII text, 160 input tokens. Longer inputs are truncated, not rejected. Whole-log mode reads lines one at a time, so an incident whose evidence is spread over several lines is read without its context."],
-  ["The relevance gate was fitted on generated lines", "The relevance gate is a linear probe fitted on synthetic lines from about thirty kinds of unrelated error. On held-out wording it lets through roughly one unrelated line in five and drops roughly one incident in seven; a real log has far more kinds of unrelated error than it was fitted on. Treat whole-log output as a shortlist."],
+  ["The relevance gate only knows the errors it was shown", "The relevance gate is a linear probe fitted on generated lines and about a thousand real unrelated lines from one phone's log. On held-out generated wording it lets through roughly one unrelated line in five and drops roughly one incident in seven. On the real log it still keeps about 3% of error lines from components it has no examples of, and it set aside every real failure of a known kind. Treat whole-log output as a shortlist."],
   ["A valid record is not always a correct one", "Decoding is greedy. The constraint guarantees a well-formed record, not a correct one: a wrong event type is still a valid record."],
-  ["The LLM comparison is a single run", "The comparison with a pretrained language model (Results, Against an LLM) is one fine-tuning run of one small model with no hyperparameter search, on 300 incidents per test set; that model decodes without a schema constraint and its speed was measured untuned. The cascade that escalates low-confidence inputs to an LLM is tested against a stub only."],
+  ["The LLM comparison is small", "The comparison with a pretrained language model (Results, Against an LLM) is one small model with no hyperparameter search, on 300 incidents per test set. It was fine-tuned once and then three more times with other seeds, and the runs differ by several points on the held-out sets. That model decodes without a schema constraint. The cascade is worked out from the two models' stored answers: they were not run together as one service, and the hosted API does not call an LLM."],
+  ["The real-log labels are one reading", "The labels for the real log's multimedia messages are one reading of each message, a first pass made with an AI assistant and not checked by a domain expert, on one log from one phone. The counts built on them, how many messages are failures and how many are of a known kind, are estimates."],
   ["Most experiments were run once", "The base model was trained once. Adapters at ranks 4, 8 and 16 and full fine-tuning were repeated with three seeds (Figure 4); every other sweep point is a single run, and differences of a point or two between neighbouring settings are within noise."],
   ["The intervals cover test sampling only", "The intervals in the accuracy table cover the sampling of test incidents only. They say nothing about how a retrained model would differ."],
 ];
@@ -1006,7 +1127,8 @@ function renderStatic() {
     $("limlist").append(d);
   }
   const rv = $("revtbl").tBodies[0];
-  for (const [r, c] of [["D (this site)", "Whole-log mode run on a real Android log from the Loghub collection, where it raises false alarms. A pretrained language model, prompted and then fine-tuned with LoRA, measured on the same incidents: fine-tuned, it is more accurate than Sluice on held-out phrasing. Sluice's own model and scores unchanged."],
+  for (const [r, c] of [["E (this site)", "The relevance gate refitted with real lines from a phone log, and its false alarms measured before and after on later lines of the same log. That log's own multimedia messages labelled by reading and whole-log mode scored on them: it finds none of the real failures of a known kind. The LLM fine-tuned three more times, and a cascade of the two models worked out from their answers. New start page, tour and plain-word explanations. Sluice's extraction model and its test scores are unchanged; the whole-log figures moved slightly with the new gate."],
+    ["D", "Whole-log mode run on a real Android log from the Loghub collection, where it raises false alarms. A pretrained language model, prompted and then fine-tuned with LoRA, measured on the same incidents: fine-tuned, it is more accurate than Sluice on held-out phrasing. Sluice's own model and scores unchanged."],
     ["C", "The site became the front end of the API: extraction, log mining and SQL run on the server when it is up, with the in-tab model as the fallback and for the token view. A live database (PostgreSQL in the hosted set-up) logs requests and stores records people confirm or fix. New layout in tabs with light and dark themes. Model and scores unchanged."],
     ["B", "Whole-log mode with a relevance gate. Copy-head ablation run. Three seeds for the main fine-tuning settings, bootstrap intervals and a paired test against the baseline. The API now runs on a NumPy runtime with the same int8 weights as this page. The base model and its test scores are unchanged from revision A."],
     ["A", "Third training iteration: sampled component and device names. Final held-out set added and scored once."], ["Pre-release 2", "Fragment-composed training data, variable context length, token dropout. Kept in the runs table as base-iter2."], ["Pre-release 1", "Template-only training data. Kept in the runs table as base-iter1; the story is under Results, Training and ablation."]]) {
@@ -1206,7 +1328,7 @@ async function loadLive(force = false) {
 
 // ------------------------------------------------------------------ tabs, theme, figure links
 const FIELD_NAMES = { sub: "Subsystem", sev: "Severity", comp: "Component", evt: "Event", code: "Error code", dev: "Device", codec: "Codec", res: "Resolution", fps: "Frame rate", ms: "Duration, ms", n: "Count" };
-const VIEWS = { home: [], try: [], results: ["accuracy", "training", "finetune", "confidence", "llm", "size"], how: ["architecture", "fields"], data: ["evaluation", "live"], api: [], about: ["overview", "prior", "limits", "glossary"] };
+const VIEWS = { home: [], try: [], results: ["accuracy", "training", "finetune", "confidence", "llm", "cascade", "real", "size"], how: ["architecture", "fields"], data: ["evaluation", "live"], api: [], about: ["overview", "prior", "limits", "glossary"] };
 const LEGACY = { board: "try", features: "about", fields: "how/fields", specs: "results", figures: "results", detail: "how", database: "data", integration: "api", prior: "about/prior", limits: "about/limits" };
 
 function route() {
@@ -1295,6 +1417,7 @@ async function boot() {
     const runs = Object.fromEntries(runList.map((r) => [r.run_id, { ...r, config: JSON.parse(r.config), metrics: JSON.parse(r.metrics) }]));
     const M = indexSummary(S);
     renderTables(S, M, runs, model);
+    renderFollowup(runs, S);
     renderIteration(S, M);
     renderFigures(S, M, runs, tlog);
     linkFigures();

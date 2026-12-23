@@ -24,46 +24,40 @@ your answers is the one thing that reliably sinks a candidate.
 
 > Multimedia teams read logs all day. I built a tool that turns a raw log
 > incident into a typed record: subsystem, severity, event type, error code,
-> device, resolution and so on. It is a {{params_m}} M-parameter transformer I
-> wrote and trained from scratch, small enough to run in the browser, so
-> proprietary logs never leave the machine. Two things make it trustworthy: a
-> copy mechanism, so values like error codes are pointed at rather than
-> recalled, and a constrained decoder, so the output is always schema-valid and
-> a value that is not in the log cannot be produced. It gets
-> {{pct:base.test_id.exact}} exact match in distribution and
-> {{pct:base.test_final.exact}} on a held-out set of phrasing, component names
-> and device families it never saw; without the copy mechanism the same model
-> gets {{pct:nocopy.test_final.exact}} there. When a new team shows
-> up, I add their subsystem with a {{kb:lora-ff-r8.update_bytes_fp32}} kB LoRA
-> adapter instead of retraining. Then I tested my own premise: I fine-tuned a
-> pretrained {{llmd:params_m}} M-parameter LLM with LoRA on the same data, and
-> on the {{llm:n_eval}} held-out incidents both were scored on it gets
-> {{llmpct:splits.test_final.llm_finetuned.exact}} where mine gets
-> {{llmpct:splits.test_final.sluice.exact.0}}. So with a GPU the LLM is the
-> better extractor; mine is {{llmd:params_ratio}} times smaller and answers in
-> tens of milliseconds on a CPU or in a browser tab. It also reads whole log
-> files: a small probe on the encoder decides which error lines are incidents
-> it knows and which belong to someone else; on a real phone log that probe
-> still raises false alarms, which I measured too. Everything is in one
-> SQLite database
-> that the site lets you query. The site is the front end of an API I
-> deployed, with a PostgreSQL database behind it that logs requests and
-> collects the records people confirm or fix, so corrections flow back into
-> the training data.
+> device and so on. It is a {{params_m}} M-parameter transformer I wrote and
+> trained from scratch, small enough to run in a browser tab, so logs never
+> leave the machine. A copy mechanism points at values like error codes
+> instead of recalling them, and a constrained decoder makes every record
+> schema-valid. It gets {{pct:base.test_id.exact}} exact match on familiar
+> wording and {{pct:base.test_final.exact}} on held-out wording, component
+> names and device families. Then I tested my own premise three ways. I
+> fine-tuned a pretrained LLM {{llmd:params_ratio}} times larger on the same
+> data: it gets {{x:llm_final_min}} to {{x:llm_final_max}} on held-out wording
+> over {{x:seeds}} runs, so with a GPU the LLM wins. I chained the two, mine
+> first and the LLM only for low-confidence answers: on noisy input that
+> matches the LLM with one request in ten. And I ran mine on a real phone log,
+> where it found none of the real failures it has a name for, because my
+> training data is generated. So the method holds up and the data is the next step. Every
+> number is in a database the site lets you query, behind an API I deployed.
+
+If they want more, the next three things to mention are the
+{{kb:lora-ff-r8.update_bytes_fp32}} kB LoRA adapter that adds a subsystem
+without retraining, the relevance gate for whole log files, and the
+PostgreSQL database that collects corrections for retraining.
 
 ## How it maps to the job description
 
 | The posting says | Where it is in the project |
 |---|---|
-| "Understand the problem statements and define potential LLM-based solutions" | `docs/DESIGN.md` sections 1–3: requirements, six candidate approaches, why this one; a pretrained LLM prompted and fine-tuned on the same task and measured against it (`notebooks/llm_comparison.ipynb`); cascade to a large LLM in `llm.py` |
+| "Understand the problem statements and define potential LLM-based solutions" | `docs/DESIGN.md` sections 1–3: requirements, six candidate approaches, why this one; a pretrained LLM prompted and fine-tuned on the same task and measured against it (`notebooks/llm_comparison.ipynb`); the two chained as a cascade and measured (`scripts/cascade.py`, `llm.py`) |
 | "Perform literature survey of existing state-of-the-art" | `docs/LITERATURE.md`: 24 verified references, each with what was taken and what was rejected |
 | "Identify, implement and test software solutions" | `sluice/` (about 2,000 lines of Python), `tests/` (pytest + JS parity) |
-| "Create and maintain database used for training, evaluation and testing" | `artifacts/sluice.db`, `sluice/schema.sql`, `sluice/db.py`; metrics are SQL views; live SQL console on the site |
+| "Create and maintain database used for training, evaluation and testing" | `artifacts/sluice.db`, `sluice/schema.sql`, `sluice/db.py`; metrics are SQL views; live SQL console on the site; samples of a real phone log and hand labels for its multimedia messages (`scripts/real_logs.py`, `artifacts/real_media_labels.json`) |
 | "Make the solution available to other teams by integrating it into frameworks for AI applications" | REST (`api.py`), MCP server (`mcp_server.py`), LangChain tool (`langchain_tool.py`), CLI; live API on a free host |
 | "Prepare summaries, presentations and documentation" | The datasheet site, README, design doc, results doc |
 | "Framework definition: problem understanding, literature survey, selection of algorithm" | DESIGN.md section 3 options table |
 | "Tool development: implementation, verification, deployment" | Verification = tests + three runtimes held to the same tokens + ablations (copy head, constraint, int8) + bootstrap intervals; deployment = static site on GitHub Pages, NumPy API on Render (`docs/DEPLOY.md`) |
-| "NN fine tuning: optimization of NN parameters and configuration" | `finetune.py`: sweep over LoRA rank, placement, learning rate, label budget; full fine-tune comparison. LoRA fine-tuning of a pretrained LLM with Hugging Face `transformers` and `peft` in the notebook, including fitting it into a 15 GB GPU |
+| "NN fine tuning: optimization of NN parameters and configuration" | `finetune.py`: sweep over LoRA rank, placement, learning rate, label budget; full fine-tune comparison. LoRA fine-tuning of a pretrained LLM with Hugging Face `transformers` and `peft` in the notebooks, four runs, including fitting it into a 15 GB GPU and merging the adapter for speed |
 | "Proficiency in Python", "Machine Learning/Deep Learning", "LLM and transformer-based architectures" | Transformer, attention, copy head, LoRA, BPE, training loop all written out by hand; a pretrained LLM (Qwen2.5-0.5B-Instruct) prompted, fine-tuned and evaluated |
 | "Multimedia Software team" | Camera / codec / display / audio incidents; open-source Android and mainline Linux component names |
 
@@ -110,18 +104,35 @@ diagnosis from a SQL query over stored predictions.
    same incidents. It won: {{llmpct:splits.test_final.llm_finetuned.exact}}
    against {{llmpct:splits.test_final.sluice.exact.0}} on the final held-out
    set, {{llmpct:splits.test_ood.llm_finetuned.exact}} against
-   {{llmpct:splits.test_ood.sluice.exact.0}} on free paraphrase. Prompted
-   without fine-tuning the same LLM gets at most {{llmd:prompted_max}}.
-8. **And I ran it on a real phone log.** On a 2,000-line sample the relevance
-   gate set aside every unrelated warning. On the full
-   {{llmd:real_lines}}-line log it wrongly kept {{llmd:real_kept_pct}} of the
-   lines sampled, {{llmd:real_top_share}} of them one thermal message it had
-   never seen the like of. Synthetic negatives were not enough.
+   {{llmpct:splits.test_ood.sluice.exact.0}} on free paraphrase. Three more
+   runs with seeds 0 to 2 gave {{x:llm_final_min}} to {{x:llm_final_max}} on
+   the final set, so it was not a lucky run. Prompted without fine-tuning the
+   same LLM gets at most {{llmd:prompted_max}}.
+8. **So I used both.** Sluice answers first and hands over only what it is
+   unsure about. On noisy input, a threshold of 0.8 gives
+   {{x:casc_noisy_08}} with {{x:casc_noisy_08_sent}} of incidents reaching the
+   LLM, the LLM's own accuracy. On the final held-out set it gives
+   {{x:casc_final_08}} with {{x:casc_final_08_sent}} handed over, well short
+   of the LLM's {{x:llm_final_mean}}, because Sluice is often sure and wrong
+   on new wording: that threshold catches {{x:caught_final_08}} of its errors.
+9. **And I ran it on a real phone log.** The first relevance gate wrongly
+   kept {{llmd:real_kept_pct}} of the unrelated warnings and errors I sampled.
+   I refitted it with {{x:gate_n_fit}} real lines and compared both gates on
+   later lines of the log: false alarms went from {{x:gate_before}} to
+   {{x:gate_after}}, and to
+   {{x:gate_seen_after}} for components it had examples of, but only from
+   {{x:gate_unseen_before}} to {{x:gate_unseen_after}} for components it had
+   never seen. Then I read the log's own multimedia messages:
+   {{x:media_failures}} real failure messages, {{x:media_known}} of a kind on
+   my event list, and Sluice found {{x:media_known_kept_word}} of them. My event
+   list was invented; real failures are mostly other kinds.
 
 The general lesson, in one sentence: *a model copies what was sampled in
 training and memorises what was enumerated.* And the second one: *measure the
 alternative you argued against; here it was better, and knowing by how much
-and at what cost is worth more than the argument.*
+and at what cost is worth more than the argument.* And the third: *test on
+real data early; generated data told me the method works and hid that the
+event list was wrong.*
 
 ## Questions you should expect
 
@@ -200,29 +211,42 @@ of held-out incidents and rejects
 {{pct:gate.base.held_out.unrelated_rejected}} of unrelated lines. Be ready
 for the follow-up "why is confidence so bad at this?": the model is trained
 only on incidents, so its probabilities say which incident, never whether.
-And the honest weaknesses: the unrelated lines are synthetic and of about
-thirty kinds; I chose mean-plus-max pooling after looking at held-out lines;
+And the honest weaknesses: the generated unrelated lines are of about thirty
+kinds and the real ones come from a single phone's log; I chose mean-plus-max
+pooling after looking at held-out lines;
 with the audio adapter merged the held-out AUROC falls to
 {{raw:gate.audio.held_out.probe_auroc}}.
 
 **Has it ever seen a real log?**
-Yes, for false alarms only, and it did not pass. I ran whole-log mode on the
-Android log of the Loghub collection, a real phone. On the 2,000-line sample,
-{{raw:real-android.candidates}} warning and error lines, all from components
-outside my scope, and the gate set aside every one. On the full log,
-{{llmd:real_lines}} lines, I put an evenly spaced sample of
-{{llmd:real_examined}} warnings and errors through it and the gate wrongly
-kept {{llmd:real_kept}}, {{llmd:real_kept_pct}}. {{llmd:real_top_kept}} of
-those are one `{{llmd:real_top}}` message about an invalid battery
-temperature, which Sluice read, with high relevance, as a camera or codec
-failure.
-At that rate the whole log would raise about {{llmd:real_scaled}} false
-alarms, so whole-log mode is not usable on a device log as it stands. The
-cause is clear: the gate is a 257-parameter probe fitted on about thirty
-synthetic kinds of unrelated error. The likely fix is cheap, and I have not
-done it yet: add real unrelated lines to its training set and refit. What is
-still unmeasured is the other side,
-finding real incidents: the log has no labels and my event list is my own.
+Yes, and it does not work there yet. I ran three tests on the Android log of
+the Loghub collection, a real phone, about {{x:log_lines_m}} million lines.
+One, false alarms: the first gate, fitted on generated lines only, wrongly
+kept {{llmd:real_kept}} of {{llmd:real_examined}} sampled warnings and errors,
+{{llmd:real_kept_pct}}, most of them one `{{llmd:real_top}}` message about an
+invalid battery temperature. Two, the fix: I refitted the gate with
+{{x:gate_n_fit}} real unrelated lines from the first half of the log and half
+of its components, and tested both gates on {{x:gate_n}} later lines. False
+alarms went from {{x:gate_before}} to {{x:gate_after}}: to
+{{x:gate_seen_after}} for components it had examples of, and only from
+{{x:gate_unseen_before}} to {{x:gate_unseen_after}} for components it never
+saw. Real examples fix what they cover and do not generalise. Three, finding
+real failures: I went through all {{x:media_messages}} distinct warning and
+error messages from the log's camera, codec, display and audio components.
+{{x:media_failures}} report a failure, only {{x:media_known}} of a kind on my
+event list, and the gate kept {{x:media_known_kept_word}} of those
+{{x:media_known}}. With the gate off Sluice named the right event for
+{{x:media_event_right}} and got the component name right as well for
+{{x:media_full_right}} (each time it stopped copying one token early:
+`VideoCapabiliti`).
+
+Two follow-ups to be ready for. "Is {{x:gate_seen_after}} real?" Mostly it is
+memory: {{x:gate_repeat}} of the {{x:gate_n_seen}} later lines from known
+components repeat a message the gate was shown. On the {{x:gate_n_new}} lines
+with new messages it also kept none, but that is a small sample. "Who
+labelled the messages?" A first pass was made with an AI assistant, reading
+each message; it is one reading, not a domain expert's, and the labels are in
+`artifacts/real_media_labels.json`. Read the failure labels yourself before
+the interview so that you can say which ones you checked.
 
 **Your own numbers say the LLM is better. So what would you ship?**
 It depends on where it runs. On a server with a GPU: the fine-tuned LLM, with
@@ -231,10 +255,29 @@ invalid records up to {{llmd:invalid_max}} of the time on the hardest set. On
 a phone, in a browser or on a CPU-only machine: Sluice, at
 {{llm:sluice_cpu_ms}} ms an incident against {{llmd:single_s}} s for the LLM
 on a GPU (about {{llmd:batched_ms}} ms each when batched), and 1.3 MB against
-about {{llmd:size_gb}} GB. And the step that gets both: use the LLM as a
-teacher, label a large amount of varied and real text with it, and train the
-small model on that. The gap is largest exactly where Sluice lacks language
-knowledge, so that is what distillation should buy back.
+about {{llmd:size_gb}} GB. In between, both: Sluice first, the LLM only when
+Sluice's confidence is below 0.8. On noisy input that gives
+{{x:casc_noisy_08}} with {{x:casc_noisy_08_sent}} of requests reaching the
+LLM, which is the LLM's own accuracy, at an estimated
+{{x:casc_noisy_08_ms}} ms an incident on average instead of
+{{x:merged_ms_round}} (my estimate from the two measured times; I did not run
+them as one service). And the step that improves the small model itself: use
+the LLM as a teacher, label a large amount of varied and real text with it,
+and train the small model on that. The gap is largest exactly where Sluice
+lacks language knowledge, so that is what distillation should buy back.
+
+**Why does the cascade not close the gap on new wording?**
+Because it can only hand over what Sluice doubts. On the final held-out set a
+threshold of 0.8 hands over {{x:casc_final_08_sent}} of incidents and lifts
+accuracy from {{x:casc_final_sluice}} to {{x:casc_final_08}}; handing over
+half gives {{x:casc_final_half}}; the LLM alone gets {{x:llm_final_mean}}.
+Only {{x:caught_final_08}} of Sluice's errors there have confidence below
+0.8. The rest it is sure about, so they are never handed over. The likely reason: the model was
+trained only on incidents in familiar wording, so its confidence says little
+about wording it has never seen. Better calibration, or a separate
+"have I seen this wording" check like the relevance gate, is what would raise
+it. On noisy but familiar input the confidence is informative, and the
+cascade works.
 
 **Why does the fine-tuned LLM generalise where yours does not?**
 The likely reason is pretraining; I did not run an experiment that isolates
@@ -267,10 +310,15 @@ Same {{llm:n_train}} training incidents, same {{llm:n_eval}} test incidents
 per set, settings fixed before the run, final set scored once, paired
 difference with a bootstrap interval. It is unfair to the LLM in two ways: it
 decodes without a constraint and I ran no hyperparameter search. Its speed is
-also unoptimised (adapter not merged, plain `generate`). It is one run of one
-model, so I would not quote the second decimal, but a
+plain `generate`; merging the adapter into the weights took a single request
+from {{x:separate_ms}} to {{x:merged_ms}} ms. The table is one run. I repeated
+the fine-tuning {{x:seeds}} times and got {{x:llm_final_min}} to
+{{x:llm_final_max}} on the final set, so I would not quote the second
+decimal, and a few points between two runs mean nothing, but a
 {{llmpts:splits.test_final.finetuned_minus_sluice.diff_lo}}-point lower bound
-is not noise.
+is not noise. One detail to know: the first run and the first repeat share
+seed 0 and still differ, because training on a GPU does not repeat bit for
+bit.
 
 **The notebook first crashed with out-of-memory. What happened?**
 (Only if they ask about the notebook.) The first version computed scores over
@@ -401,21 +449,27 @@ identical token ids, for the base model, the unconstrained path and the
 adapter.
 
 **What would you do with real logs?**
-First refit the relevance gate with real unrelated lines, since that is the
-failure I have measured. Then label a few thousand real incidents with the
-fine-tuned LLM plus spot checks, keep the schema, fine-tune both models; add
-real held-out sources as the test set; keep the database and the evaluation
-as they are. Expect the event list to change.
+Start with the event list, because that is what the real log showed to be
+wrong: of {{x:media_failures}} real failure messages only {{x:media_known}}
+were of a kind I had an event for. So first read a few thousand real failure
+lines from the target devices and derive the events from them. Then label a
+few thousand incidents with the fine-tuned LLM plus spot checks, keep the
+schema mechanism, fine-tune both models, and hold out whole devices or
+builds as the test set. Feed the gate unrelated lines from many devices, not
+one. The database, the evaluation and the three runtimes stay as they are.
 
 **What are the weaknesses?**
-Synthetic data; no pretraining, and a fine-tuned pretrained LLM beats it by
-{{llmd:held_gain_min}} to {{llmd:held_gain_max}} points on held-out phrasing;
-the relevance gate raises false alarms on a real phone log
-({{llmd:real_kept_pct}} of unrelated warnings and errors) and no real incident
-has been found by it; one incident per input, and whole-log mode reads one
-line at a time; greedy decoding; the base model trained once; the LLM
-comparison is one small model and one run; the cascade not benchmarked end to
-end. Say these before you are asked.
+Synthetic data, and it does not transfer: on a real phone log it found none
+of the {{x:media_known}} real failures of a kind it knows, and most real
+failures were kinds it does not know. No pretraining, and a fine-tuned
+pretrained LLM beats it by {{llmd:held_gain_min}} to {{llmd:held_gain_max}}
+points on held-out phrasing. The relevance gate still keeps
+{{x:gate_unseen_after}} of real error lines from components it has no
+examples of. Its confidence is poorly calibrated on new wording, which limits
+the cascade. One incident per input, and whole-log mode reads one line at a
+time. Greedy decoding. The base model trained once. The LLM comparison is one
+small model; the cascade is worked out from stored answers, not run as a
+service. The real-log labels are one reading. Say these before you are asked.
 
 **Transformer basics they may probe:** scaled dot-product attention and why
 the √d; pre- vs post-layer-norm; why causal masking; what the key/value cache
@@ -427,7 +481,7 @@ warm-up and cosine decay; why AdamW; what gradient clipping protects against.
 Open the site a few minutes early so the API is awake (the pill at the top
 right says "API online").
 
-The site carries its own notes. **Tour** (top right) walks through nine stops
+The site carries its own notes. **Tour** (top right) walks through ten stops
 and shows one sentence to say at each; the arrow keys move between stops.
 **Explain this page** under every title says what is on screen, and every
 small **i** opens a plain-words explanation of a term. About → Glossary lists
@@ -455,19 +509,29 @@ them all. If you lose your thread, open one and read it out.
    text. And here is the correction." Then **Evaluation database**, run
    "Confident but wrong". "I can show you my failures."
 8. **Results → Against an LLM.** "I measured the alternative, and it is more
-   accurate. Here is by how much and what it costs." This is the strongest
-   minute of the demo; do not skip it.
-9. **Results** for other numbers; **How it works** for the diagram.
+   accurate. Here is by how much and what it costs." Then **Using both**:
+   "So I chain them. On noisy input one request in ten reaches the big model
+   and the accuracy is the big model's."
+9. **Results → On real logs.** "And this is where it fails. A real phone log:
+   false alarms, a partial fix, and none of the real failures it has a name
+   for found, because my event list was invented." These two minutes are the strongest part of
+   the demo; do not skip them.
+10. **Results** for other numbers; **How it works** for the diagram.
 
 ## Make it yours: changes worth an evening each
 
 * Train the no-copy ablation for twice as many steps and see how much of the
   gap is under-training: `python -m sluice.train --run nocopy --no-copy
   --steps 10000 --lr 2e-3`, then evaluate, export, `make_results.py`.
-* Refit the relevance gate with real unrelated lines: add warning and error
-  lines from the Loghub Android log as "other" examples
-  (`python -m sluice.gate`), then re-run part 4 of the notebook and report the
-  new false-alarm rate. This fixes the one failure measured on real data.
+* Check the real-log labels. `artifacts/real_media_labels.json` holds one
+  label per distinct message; the {{x:media_failures}} failures are quoted
+  there. Read them, change any you disagree with, then run
+  `python scripts/real_logs.py --full` (downloads the log) and
+  `python scripts/real_media.py`. Being able to say "I checked the labels and
+  changed these two" is worth a lot.
+* Derive events from the {{x:media_other}} real failure messages Sluice has
+  no event for: add templates for a few of them in `datagen.py`, train an
+  adapter, re-run `scripts/real_media.py` and report how many it now finds.
 * Add a fifth subsystem (thermal, modem, storage): templates in `datagen.py`,
   a schema entry, train an adapter, report the numbers.
 * Swap greedy decoding for beam search under the constraint and measure.
@@ -480,7 +544,8 @@ them all. If you lose your thread, open one and read it out.
   invalid records on dev A go away.
 * Distil: label new, varied text with the fine-tuned LLM, train Sluice on it,
   and measure how much of the held-out gap closes.
-* Repeat the notebook with two more seeds, or with the 1.5 B model, and report
-  the spread.
-* Label 100 lines of the real Android log by hand and report recall, the side
-  of whole-log mode that is still unmeasured.
+* Repeat the notebook with the 1.5 B model and report whether the gap to
+  Sluice and the spread over seeds change.
+* Calibrate Sluice's confidence (temperature scaling on the validation set)
+  and re-run `scripts/cascade.py`: does the cascade recover more on held-out
+  wording?

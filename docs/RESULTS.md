@@ -90,10 +90,10 @@ The extractor always answers with one of its event types, so a whole-log run nee
 
 |  | AUROC, probe | AUROC, mean-only probe | AUROC, decoder confidence | Incidents kept | Unrelated rejected | Unrelated rejected by confidence |
 |---|---:|---:|---:|---:|---:|---:|
-| Base model, seen wording | 0.982 | 0.965 | 0.928 | 96.3% | 81.3% | 70.8% |
-| Base model, held-out wording | 0.939 | 0.910 | 0.778 | 85.3% | 81.3% | 44.0% |
-| With the audio adapter merged, seen wording | 0.945 | 0.904 | 0.879 | 95.8% | 62.0% | 50.0% |
-| With the audio adapter merged, held-out wording | 0.802 | 0.728 | 0.756 | 76.2% | 62.0% | 51.0% |
+| Base model, seen wording | 0.978 | 0.965 | 0.928 | 95.0% | 81.7% | 76.0% |
+| Base model, held-out wording | 0.938 | 0.912 | 0.778 | 85.7% | 81.7% | 40.8% |
+| With the audio adapter merged, seen wording | 0.946 | 0.904 | 0.879 | 96.0% | 59.7% | 49.7% |
+| With the audio adapter merged, held-out wording | 0.787 | 0.722 | 0.756 | 74.8% | 59.7% | 52.8% |
 
 ```sql
 SELECT metrics FROM runs WHERE run_id = 'gate'
@@ -105,7 +105,7 @@ SELECT metrics FROM runs WHERE run_id = 'gate'
 
 | Lines | Warning or worse | Labelled incidents | Reported | Correctly reported | Precision | Recall | Exact, of found | Found and exact |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2,000 | 494 | 183 | 186 | 168 | 90.3% | 91.8% | 78.0% | 71.6% |
+| 2,000 | 494 | 183 | 187 | 168 | 89.8% | 91.8% | 78.6% | 72.1% |
 
 ```sql
 SELECT metrics FROM runs WHERE run_id = 'mine'
@@ -141,9 +141,43 @@ Qwen/Qwen2.5-0.5B-Instruct (494 M parameters, 383 times Sluice), prompted with t
 web/data/llm_comparison.json (written by notebooks/llm_comparison.ipynb)
 ```
 
-## Whole-log mode on the full real Android log
+## The fine-tuned LLM over three seeds
 
-Android_v1 of the Loghub collection (Zhu et al., ISSRE 2023; https://github.com/logpai/loghub): 1,556,425 lines from a real phone, 238,843 at warning level or worse. An evenly spaced sample of 12,000 of those (1,034 distinct messages) went through the model and the gate. The gate kept 259 (2.2%). None of the kept lines came from a component whose name suggests camera, codec or display, so by that measure all are false alarms (the second table shows what it mistook for incidents); 189 of the 259 (73%) are from `Thermal-daemon`. At that rate the whole log would raise about 5,200 false alarms, so whole-log mode is not usable on a real device log as it stands: the gate was fitted on about thirty synthetic kinds of unrelated error and needs real ones. 422 sampled lines came from components that sound in scope (mostly user-interface classes with "Panel" in the name) and the gate kept 0 of them. The log has no labels, so whether it contains an incident of a kind Sluice knows, and whether Sluice would find it, is not measured. The component could not be read for 2,425 lines whose tag is padded with spaces (a parsing slip in this run, fixed in `scripts/real_logs.py` since); it affects the grouping above and the in-scope count, not the gate's decisions. The table lists the components with the most kept lines.
+The fine-tuning of the comparison above, repeated with seeds 0, 1 and 2: the seed sets the adapters' starting values and the order of the training data. About 7.4 minutes each. The spread between seeds is several points on the held-out sets, so single-run differences of that size should not be read as real. The run in the table above used seed 0 as well, with the same order of training data, and got 97.7% on the final held-out set where seed 0 here got 99.0%: training on a GPU does not repeat bit for bit. One request at a time takes 2,811 ms with the adapter as a separate layer and 1,467 ms with it merged into the weights (Tesla T4).
+
+| Exact match | Seed 0 | Seed 1 | Seed 2 | Mean | Sluice, same incidents |
+|---|---:|---:|---:|---:|---:|
+| In distribution | 99.3% | 98.3% | 99.7% | **99.1%** | 99.7% |
+| Held-out, final | 99.0% | 95.0% | 99.0% | **97.7%** | 72.3% |
+| Held-out, dev B | 99.3% | 95.7% | 98.7% | **97.9%** | 78.7% |
+| Held-out, dev A | 82.3% | 74.7% | 77.3% | **78.1%** | 39.0% |
+| Noisy | 96.3% | 95.0% | 96.7% | **96.0%** | 91.7% |
+
+```sql
+SELECT json_extract(metrics, '$.llm_seeds') FROM runs WHERE run_id = 'cascade'  -- per-incident verdicts: web/data/llm_followup.json
+```
+
+## Cascade: Sluice first, the LLM for what it is unsure about
+
+Each test incident goes to Sluice; if its confidence is below the threshold, the fine-tuned LLM's answer is used instead (mean over the three seeds of the previous section). The thresholds were fixed in advance and nothing was fitted. On noisy but familiar input, sending 10% of incidents to the LLM gives 96.2%, as good as the LLM alone (96.0%). On unseen wording it helps less: sending 25% of the final held-out set gives 84.1%, and half of it 91.4%, against 97.7% for the LLM alone. The reason is that Sluice is often confidently wrong on wording it has not seen: a confidence threshold of 0.8 catches 48% of its errors on that set. Worked out from the two models' stored answers; they were not run together as one service. Reproduce: run `notebooks/followup.ipynb` on a GPU, then `python scripts/cascade.py --from sluice_followup.json`, which publishes the LLM's verdicts and keeps the real-log samples out of the repository.
+
+| Rule | Sent to the LLM, final held-out set | In distribution | Held-out, final | Held-out, dev B | Held-out, dev A | Noisy |
+|---|---:|---:|---:|---:|---:|---:|
+| Sluice alone | 0% | 99.7% | 72.3% | 78.7% | 39.0% | 91.7% |
+| Send to the LLM when confidence is below 0.5 | 11% | 99.7% (1% sent) | 77.4% (11% sent) | 83.7% (10% sent) | 53.2% (20% sent) | 94.1% (5% sent) |
+| Send to the LLM when confidence is below 0.8 | 25% | 99.7% (2% sent) | 84.1% (25% sent) | 89.4% (23% sent) | 65.2% (43% sent) | 96.2% (10% sent) |
+| Send to the LLM when confidence is below 0.9 | 31% | 99.6% (4% sent) | 86.0% (31% sent) | 94.2% (31% sent) | 70.1% (53% sent) | 96.9% (13% sent) |
+| Send to the LLM when confidence is below 0.95 | 36% | 99.6% (6% sent) | 87.0% (36% sent) | 94.9% (35% sent) | 72.9% (61% sent) | 96.6% (18% sent) |
+| Send to the LLM when confidence is below 0.99 | 45% | 99.7% (13% sent) | 89.9% (45% sent) | 97.1% (45% sent) | 77.9% (76% sent) | 96.3% (29% sent) |
+| Fine-tuned LLM alone | 100% | 99.1% | 97.7% | 97.9% | 78.1% | 96.0% |
+
+```sql
+SELECT metrics FROM runs WHERE run_id = 'cascade'  (scripts/cascade.py)
+```
+
+## Whole-log mode on the full real Android log, with the first gate
+
+Android_v1 of the Loghub collection (Zhu et al., ISSRE 2023; https://github.com/logpai/loghub): 1,556,425 lines from a real phone, 238,843 at warning level or worse. An evenly spaced sample of 12,000 of those (1,034 distinct messages) went through the model and the gate. The gate kept 259 (2.2%). None of the kept lines came from a component whose name suggests camera, codec or display, so by that measure all are false alarms (the second table shows what it mistook for incidents); 189 of the 259 (73%) are from `Thermal-daemon`. At that rate the whole log would raise about 5,200 false alarms, That gate had been fitted on about thirty synthetic kinds of unrelated error only; the next section refits it with real ones. 422 sampled lines came from components that sound in scope (mostly user-interface classes with "Panel" in the name) and the gate kept 0 of them. The log has no labels; whether it contains incidents of a kind Sluice knows was checked afterwards by reading its multimedia messages (two sections below). The later sections count slightly fewer lines for the same file: they count newline characters, while this run counted with `str.splitlines`, which also breaks on a few control characters. The component could not be read for 2,425 lines whose tag is padded with spaces (a parsing slip in this run, fixed in `scripts/real_logs.py` since); it affects the grouping above and the in-scope count, not the gate's decisions. The table lists the components with the most kept lines.
 
 | Component | Sounds like camera, codec or display | Lines examined | Kept by the gate | Highest relevance |
 |---|---:|---:|---:|---:|
@@ -171,6 +205,45 @@ Android_v1 of the Loghub collection (Zhu et al., ISSRE 2023; https://github.com/
 
 ```sql
 web/data/llm_comparison.json, key real_logs_full (written by notebooks/llm_comparison.ipynb, part 4)
+```
+
+## Relevance gate refitted with real lines
+
+The first gate was fitted on generated lines only and raised false alarms on a real phone log (previous section). It was refitted with 1,011 real warning and error lines added as unrelated examples: one per distinct message, from the first half of the Loghub Android log, from half of its components (chosen by a hash of the name), none from a multimedia component. Both gates were then scored on the same 7,428 lines from the second half of the log. On components the refit had examples of, false alarms go to 0.0%; on components it never saw they only fall from 4.3% to 3.0%, and 64 of the remaining 68 are from `Thermal-daemon`. So real examples fix what they cover and do not generalise to unseen kinds of message. A phone repeats itself: 4,980 of the 5,182 later lines from known components carry a message the refit had already been shown (numbers aside), so that row mostly measures recognising the same message again; the row for messages it was not shown is the stricter test, and with 202 lines a small one. On the generated test lines the refit changes little: 85.7% of held-out incidents kept (85.3% before), 81.7% of generated unrelated lines rejected (81.3% before). A kept line counts as a false alarm here because its component is not a camera, codec, display or audio one. Reproduce: `python scripts/real_logs.py --full`, then `python -m sluice.gate`.
+
+| Later lines of the real log (none from a camera, codec, display or audio component) | Lines | Kept by the first gate | Kept by the refitted gate |
+|---|---:|---:|---:|
+| All | 7,428 | 117 (1.6%) | 68 (0.9%) |
+| From components the refit saw examples of | 5,182 | 0.4% | 0.0% |
+| The same, counting only messages it was not shown | 202 | 1.5% | 0.0% |
+| From components it never saw | 2,246 | 4.3% | 3.0% |
+
+```sql
+SELECT json_extract(metrics, '$.base.real') FROM runs WHERE run_id = 'gate'
+```
+
+## The real log's own multimedia messages
+
+The real Android log has 14,495 warning and error lines from components whose names suggest camera, codec, display or audio: 155 distinct messages. Each was labelled by reading it (one reading, a first pass made with an AI assistant and not checked by a domain expert; the labels are in the repository to be checked). 35 report a failure. Only 6 of those are of a kind in Sluice's event list, which was written for this project and not derived from real logs. The gate kept 0 of those 6; without the gate, Sluice names the right event for 3 and gets event and component name both right for none (for the three it named correctly, it stopped copying the component name one token early, `VideoCapabiliti`; the real lines have no labels for the other fields). Failures labelled as audio are read with the audio adapter, everything else with the base model. So on this real log whole-log mode finds none of the incidents it could in principle have found. The event list and the training data would have to come from real logs. Reproduce: `python scripts/real_logs.py --full`, then `python scripts/real_media.py`.
+
+| Reading of the message | Distinct messages | Lines | Messages kept by the gate |
+|---|---:|---:|---:|
+| Not a failure (traces, status and statistics logged at error level) | 117 | 3,199 | 1 |
+| A failure of a kind Sluice has no event for | 29 | 242 | 1 |
+| A failure of a kind in Sluice's event list | 6 | 89 | 0 |
+| Unclear | 3 | 10,965 | 0 |
+
+| Message | Kind, by reading | Kept by the gate | Sluice read it as |
+|---|---:|---:|---:|
+| `[PreProcess_enc_data](2508): file enc len too short 7226` | codec/bitstream_error | no | display/hwc_validate_fail |
+| `[HME_JPEG_DEC_Decode_Header](2962): PreProcess_enc_data err` | codec/bitstream_error | no | display/hwc_validate_fail |
+| `Unrecognized profile 2130706433 for video/avc` | codec/unsupported_profile | no | codec/unsupported_profile |
+| `Unrecognized profile/level 0/3 for video/mpeg2` | codec/unsupported_profile | no | codec/unsupported_profile |
+| `Unsupported mime video/wvc1` | codec/unsupported_profile | no | codec/unsupported_profile |
+| `unable to find path 'gsm-mode'` | audio/route_set_fail | no | audio/pcm_xrun |
+
+```sql
+SELECT metrics FROM runs WHERE run_id = 'real-media'; labels in artifacts/real_media_labels.json
 ```
 
 ## How far the held-out sets are from training

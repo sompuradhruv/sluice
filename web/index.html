@@ -240,6 +240,8 @@ dl.sets dt{font-weight:600}dl.sets dd{margin:0;color:var(--ink-2)}
 @media (max-width:640px){dl.sets{grid-template-columns:minmax(0,1fr)}dl.sets dd{margin-bottom:6px}}
 .figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 26px;margin-top:18px}
 @media (max-width:860px){.figs{grid-template-columns:minmax(0,1fr)}}
+.figs.wide{grid-template-columns:minmax(0,760px)}
+.tbl td small{display:block;font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums}
 figure.fig{margin:0;min-width:0;scroll-margin-top:80px}
 .fig .plot{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:12px 12px 6px;position:relative}
 .fig svg{display:block;width:100%;height:auto;overflow:visible}
@@ -339,6 +341,10 @@ dl.form mark{background:var(--copy-bg);color:var(--copy-ink);border-radius:4px;p
 @media (max-width:860px){.ba{grid-template-columns:minmax(0,1fr);padding:16px}.ba-arrow{justify-self:center}.ba-arrow svg{transform:rotate(90deg)}}
 .hh{font-size:19px;font-weight:630;margin:38px 0 12px}
 .hfacts{margin-top:0}
+.facts.three{grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0 4px}
+@media (max-width:860px){.facts.three{grid-template-columns:minmax(0,1fr)}.facts.three div+div{border-left:0;padding-left:0;border-top:1px solid var(--rule)}}
+.pane .verdict{font-size:16.5px;line-height:1.5;max-width:78ch;margin:0}
+.pane .goto{margin-top:14px}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .card{display:grid;grid-template-columns:38px minmax(0,1fr);gap:2px 13px;padding:16px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;text-decoration:none;color:var(--ink);transition:border-color .15s,transform .15s}
 .card:hover{border-color:var(--accent);transform:translateY(-1px)}
@@ -482,6 +488,8 @@ dl.gloss dd{margin:0;padding:10px 0;color:var(--ink-2);border-top:1px solid var(
     <a class="card" href="#/try"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg><b>Try it</b><span>Paste a log line, or a whole log file, and see the records.</span></a>
     <a class="card" href="#/results"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><b>How accurate is it?</b><span>Scores on wording it has and has not seen, with charts.</span></a>
     <a class="card" href="#/results/llm" id="h-card-llm" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="15" r="3"/><circle cx="16" cy="9" r="6"/></svg><b>Against a bigger AI model</b><span>The same test, given to a language model hundreds of times larger.</span></a>
+    <a class="card" href="#/results/cascade" id="h-card-casc" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l4 6h7M3 18h7l4-6M18 9l3 3-3 3"/></svg><b>Using both together</b><span>The small model answers first and hands over only what it is unsure about.</span></a>
+    <a class="card" href="#/results/real" id="h-card-real" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg><b>On a real phone's log</b><span>Tested on over 1.5 million real lines. What worked, and what did not.</span></a>
     <a class="card" href="#/how"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h4a3 3 0 0 1 3 3v4"/></svg><b>How it works</b><span>The model in one diagram, and the two ideas that keep its answers exact.</span></a>
     <a class="card" href="#/data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg><b>The data behind it</b><span>Every example and every prediction, in a database you can question.</span></a>
     <a class="card" href="#/about/limits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.1"/></svg><b>What it cannot do</b><span>The limits, written down with numbers.</span></a>
@@ -611,6 +619,8 @@ dl.gloss dd{margin:0;padding:10px 0;color:var(--ink-2);border-top:1px solid var(
     <a href="#/results/finetune" data-sub="finetune">Fine-tuning</a>
     <a href="#/results/confidence" data-sub="confidence">Confidence and whole logs</a>
     <a href="#/results/llm" data-sub="llm" id="sub-llm" hidden>Against an LLM</a>
+    <a href="#/results/cascade" data-sub="cascade" id="sub-cascade" hidden>Using both</a>
+    <a href="#/results/real" data-sub="real" id="sub-real" hidden>On real logs</a>
     <a href="#/results/size" data-sub="size">Size, speed, limits</a>
   </nav>
 
@@ -649,13 +659,7 @@ dl.gloss dd{margin:0;padding:10px 0;color:var(--ink-2);border-top:1px solid var(
     <p>The extractor always answers with one of its event types, so on a real log something has to say "not mine" first. A logistic-regression probe on the frozen encoder does that. It is scored on incident wording, component names and unrelated error lines that were not used to fit it.</p>
     <div class="scroll"><table class="tbl" id="gatetbl"><thead><tr><th>Measure</th><th class="r">Seen wording</th><th class="r">Held-out wording</th><th>Condition</th></tr></thead><tbody></tbody></table></div>
     <p class="note" id="gatenote"></p>
-    <div id="real-box" hidden>
-      <h2 class="gap">On a real Android log</h2>
-      <p id="real-sum"></p>
-      <div class="scroll"><table class="tbl" id="realtbl"><thead><tr><th>Component that logged the lines</th><th class="r">Warning and error lines</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
-      <p id="real-more" hidden></p>
-      <p class="note">Log: the Android sample of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. It is downloaded by <code>scripts/real_logs.py</code> and not redistributed with this project.</p>
-    </div>
+    <p class="goto" id="real-more" hidden></p>
     <div class="figs" id="figs-confidence"></div>
   </div>
 
@@ -671,19 +675,77 @@ dl.gloss dd{margin:0;padding:10px 0;color:var(--ink-2);border-top:1px solid var(
       <h2 class="gap">What each one costs</h2>
       <div class="scroll"><table class="tbl" id="llm-trade"><thead><tr><th></th><th class="r">Sluice</th><th class="r">Fine-tuned LLM</th></tr></thead><tbody></tbody></table></div>
       <p class="note" id="llm-trade-note"></p>
-      <p>With a GPU available, the fine-tuned LLM is the better extractor. Sluice is the option for a phone, a browser tab or a CPU-only machine, and the natural next step is to distil the LLM into it: label varied and real text with the LLM and train the small model on that.</p>
+      <p>With a GPU available, the fine-tuned LLM is the better extractor. Sluice is the option for a phone, a browser tab or a CPU-only machine. <span id="llm-next">The natural next step is to distil the LLM into it: label varied and real text with the LLM and train the small model on that.</span></p>
+      <div id="seeds-box" hidden>
+        <h2 class="gap">Trained three times</h2>
+        <p id="seeds-sum"></p>
+        <details class="more"><summary>Every training run, every test set</summary>
+        <div class="scroll"><table class="tbl" id="seedstbl"><thead><tr><th>Exact match</th><th class="r">Run 1</th><th class="r">Run 2</th><th class="r">Run 3</th><th class="r">Mean</th><th class="r">Sluice</th></tr></thead><tbody></tbody></table></div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane" data-pane="cascade" hidden>
+    <div class="notice" id="casc-off"><p>This has not been measured for this copy of the site. Run <code>notebooks/followup.ipynb</code> on a free cloud GPU, put the per-incident results at <code>web/data/llm_followup.json</code>, then run <code>python scripts/cascade.py</code>.</p></div>
+    <div id="casc-on" hidden>
+      <p class="verdict keep" id="casc-lead"></p>
+      <div class="facts three">
+        <div><b id="cf-noisy">–</b><span id="cf-noisy-t" data-info="noisy"></span></div>
+        <div><b id="cf-final">–</b><span id="cf-final-t" data-info="heldfinal"></span></div>
+        <div><b id="cf-caught">–</b><span id="cf-caught-t" data-info="confidence"></span></div>
+      </div>
+      <div class="figs wide" id="figs-cascade"></div>
+      <h2 class="gap">Rule by rule</h2>
+      <div class="scroll"><table class="tbl" id="casctbl"><thead><tr><th>Hand over to the LLM when Sluice's confidence is</th><th class="r">In distribution</th><th class="r">Held-out, final</th><th class="r">Held-out, dev B</th><th class="r">Held-out, dev A</th><th class="r">Noisy</th></tr></thead><tbody></tbody></table></div>
+      <p class="note" id="casc-note"></p>
+    </div>
+  </div>
+
+  <div class="pane" data-pane="real" hidden>
+    <div class="notice" id="realp-off"><p>The real-log tests have not been run for this copy of the site. Run <code>python scripts/real_logs.py</code>.</p></div>
+    <div id="realp-on" hidden>
+      <p class="verdict keep" id="realp-lead"></p>
+      <div class="facts three" id="realp-facts" hidden>
+        <div><b id="rf-before">–</b><span data-info="falsealarm">of unrelated real lines kept by the first gate: false alarms</span></div>
+        <div><b id="rf-after">–</b><span data-info="refit">after the gate was shown real lines</span></div>
+        <div><b id="rf-found">–</b><span data-info="knownkind">real failures of a kind Sluice knows that it found</span></div>
+      </div>
+
+      <h2 class="gap">False alarms on a real phone log</h2>
       <div id="llm-real" hidden>
-        <h2 class="gap">Whole-log mode on the full real Android log</h2>
         <p id="llm-real-sum"></p>
         <details class="more"><summary>Which components did the lines come from?</summary>
         <div class="scroll"><table class="tbl" id="llm-realtbl"><thead><tr><th>Component that logged the lines</th><th>Sounds like camera, codec or display</th><th class="r">Lines examined</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
         <p class="note" id="llm-real-note"></p>
         </details>
-        <details class="more"><summary>Show twelve lines the gate kept, and what Sluice read into them</summary>
+        <details class="more"><summary>Twelve lines the first gate kept, and what Sluice read into them</summary>
         <div class="scroll"><table class="tbl" id="llm-realex"><thead><tr><th>Line</th><th>Record Sluice extracted</th><th class="r">Relevance</th></tr></thead><tbody></tbody></table></div>
         </details>
-        <p class="note">Log: Android_v1 of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. The log has no labels; "camera, codec or display component" is judged from the component's name alone.</p>
       </div>
+      <details class="more" id="real-box"><summary>A smaller test before that: a 2,000-line sample</summary>
+      <p id="real-sum"></p>
+      <div class="scroll"><table class="tbl" id="realtbl"><thead><tr><th>Component that logged the lines</th><th class="r">Warning and error lines</th><th class="r">Kept by the gate</th><th class="r">Highest relevance score</th></tr></thead><tbody></tbody></table></div>
+      </details>
+
+      <div id="gatefix" hidden>
+        <h2 class="gap">The fix: show the gate real lines</h2>
+        <p id="gatefix-sum"></p>
+        <div class="figs wide" id="figs-real"></div>
+        <div class="scroll"><table class="tbl" id="gatefixtbl"><thead><tr><th>Later real lines</th><th class="r">Lines</th><th class="r">First gate kept</th><th class="r">Refitted gate kept</th></tr></thead><tbody></tbody></table></div>
+        <p class="note" id="gatefix-note"></p>
+      </div>
+
+      <div id="media-box" hidden>
+        <h2 class="gap">Finding the log's real failures</h2>
+        <p id="media-sum"></p>
+        <div class="scroll"><table class="tbl" id="mediatbl"><thead><tr><th>What the message is</th><th class="r">Messages</th><th class="r">Lines</th><th class="r">Gate kept</th></tr></thead><tbody></tbody></table></div>
+        <details class="more"><summary id="media-known-sum">The real failures of a kind Sluice has an event for</summary>
+        <div class="scroll"><table class="tbl" id="mediaknown"><thead><tr><th>Component</th><th>Message</th><th>Kind, by reading</th><th>Kept by the gate</th><th>What Sluice read it as</th></tr></thead><tbody></tbody></table></div>
+        </details>
+        <p class="note" id="media-note"></p>
+      </div>
+      <p class="note">Logs: the Android sample and the full Android_v1 log of Loghub (Zhu et al., ISSRE 2023), <a href="https://github.com/logpai/loghub" rel="noopener">github.com/logpai/loghub</a>. They are downloaded by <code>scripts/real_logs.py</code> and not redistributed with this project. The logs have no labels; whether a component is a camera, codec, display or audio one is judged from its name.</p>
     </div>
   </div>
 
@@ -825,6 +887,8 @@ dl.gloss dd{margin:0;padding:10px 0;color:var(--ink-2);border-top:1px solid var(
           <li>New subsystem added with a <b id="f-lora">–</b> LoRA adapter trained on 800 labelled incidents: <b id="f-lora-acc">–</b> exact match on it</li>
           <li>Whole-log mode: a relevance gate tells incidents from other components' errors, <b id="f-gate">–</b> AUROC on held-out lines</li>
           <li id="f-llm" hidden></li>
+          <li id="f-casc" hidden></li>
+          <li id="f-real" hidden></li>
         </ul>
         <h3>What it is for</h3>
         <ul class="dash">

@@ -13,7 +13,11 @@ python3 -m sluice.finetune --sweep --shard 0/2 --threads 1 &
 python3 -m sluice.finetune --sweep --shard 1/2 --threads 1 &
 wait
 python3 -m sluice.export                                            # browser/API model, adapter, data
-python3 -m sluice.gate                                              # relevance gate: fit the probe on the exported model, score it
+python3 scripts/real_logs.py --full                                 # samples of a real phone log (downloads Loghub's Android log from Zenodo; nothing of it is committed)
+python3 -m sluice.gate                                              # relevance gate: fit the probe with and without the real lines, score both
+python3 scripts/real_logs.py                                        # the first gate on a 2,000-line real sample
+python3 scripts/real_media.py                                       # the real log's own multimedia messages (hand labels in artifacts/real_media_labels.json)
+python3 scripts/cascade.py                                          # Sluice first, the fine-tuned LLM when unsure (verdicts from notebooks/followup.ipynb: see --from)
 python3 -m sluice.export                                            # again, now with the gate: whole-log scores, sample log, parity fixtures
 python3 scripts/make_results.py                                     # docs/RESULTS.md and number tokens in the docs
 pytest -q                                                           # includes NumPy runtime == PyTorch

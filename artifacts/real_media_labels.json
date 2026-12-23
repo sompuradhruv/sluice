@@ -1,0 +1,977 @@
+{
+ "source": "Loghub Android_v1 (Zhu et al., ISSRE 2023), https://github.com/logpai/loghub",
+ "what": "Every distinct warning or error message from components whose names suggest camera, codec, display or audio, labelled by reading it. One reading: a first pass made with an AI assistant, not checked by a domain expert. 'n' is the line number of one example in the log. Messages are quoted only for the failures.",
+ "labels": [
+  {
+   "n": 271447,
+   "component": "AudioState",
+   "lines": 35,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 29468,
+   "component": "AudioState",
+   "lines": 32,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 690566,
+   "component": "AudioTrack",
+   "lines": 54,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 159937,
+   "component": "CAMERA3_PostCamera2",
+   "lines": 22,
+   "label": "failure_other_kind",
+   "message": "Class(com.huawei.hwpostcamera.HwPostCamera) not found."
+  },
+  {
+   "n": 971152,
+   "component": "Camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 349,
+   "component": "CameraLayout",
+   "lines": 267,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 161000,
+   "component": "DisplayControl",
+   "lines": 2,
+   "label": "failure_other_kind",
+   "message": "Fail! set cabc save power: true"
+  },
+  {
+   "n": 593,
+   "component": "HW-JPEG-DEC",
+   "lines": 10955,
+   "label": "unclear"
+  },
+  {
+   "n": 466963,
+   "component": "HW-JPEG-DEC",
+   "lines": 7,
+   "label": "failure_known_kind",
+   "event": "codec/bitstream_error",
+   "message": "[PreProcess_enc_data](2508): file enc len too short 7226"
+  },
+  {
+   "n": 466964,
+   "component": "HW-JPEG-DEC",
+   "lines": 7,
+   "label": "failure_known_kind",
+   "event": "codec/bitstream_error",
+   "message": "[HME_JPEG_DEC_Decode_Header](2962): PreProcess_enc_data err"
+  },
+  {
+   "n": 778,
+   "component": "HW_DISPLAY_EFFECT",
+   "lines": 171,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 29237,
+   "component": "HuaweiAudioFlinger",
+   "lines": 13,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 162530,
+   "component": "HwAudioService",
+   "lines": 8,
+   "label": "failure_other_kind",
+   "message": "setLVMMode abort"
+  },
+  {
+   "n": 150,
+   "component": "HwCHRWebMonitor",
+   "lines": 231,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 164,
+   "component": "HwCHRWebMonitor",
+   "lines": 226,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 31232,
+   "component": "HwCHRWebMonitor",
+   "lines": 165,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 167,
+   "component": "HwCHRWebMonitor",
+   "lines": 22,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 34187,
+   "component": "HwCHRWebMonitor",
+   "lines": 18,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 166,
+   "component": "HwCHRWebMonitor",
+   "lines": 17,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 22082,
+   "component": "HwCHRWebMonitor",
+   "lines": 17,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 32406,
+   "component": "HwCHRWebMonitor",
+   "lines": 14,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 40184,
+   "component": "HwCHRWebMonitor",
+   "lines": 14,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1272649,
+   "component": "HwCHRWebMonitor",
+   "lines": 9,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1272648,
+   "component": "HwCHRWebMonitor",
+   "lines": 8,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1280117,
+   "component": "HwCHRWebMonitor",
+   "lines": 4,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1261098,
+   "component": "HwCHRWebMonitor",
+   "lines": 3,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 56124,
+   "component": "HwCHRWebMonitor",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1261097,
+   "component": "HwCHRWebMonitor",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 33353,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 33809,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 78372,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1097046,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1157552,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1157553,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1241080,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1241081,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1273880,
+   "component": "HwCHRWebMonitor",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 24781,
+   "component": "HwCHRWifiFile",
+   "lines": 16,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 24783,
+   "component": "HwCHRWifiLinkMonitor",
+   "lines": 16,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 62289,
+   "component": "HwCHRWifiRSSIGroup",
+   "lines": 44,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 151,
+   "component": "HwCHRWifiRSSIGroupSummery",
+   "lines": 231,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 3379,
+   "component": "HwCHRWifiRSSIGroupSummery",
+   "lines": 38,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1506250,
+   "component": "HwCust",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1025219,
+   "component": "HwCustMessageUtilsImpl",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 270849,
+   "component": "HwExtendedMediaDirect",
+   "lines": 70,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1231299,
+   "component": "HwSmartDisplay",
+   "lines": 3,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 1232076,
+   "component": "HwSmartDisplay",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 328163,
+   "component": "KeyguardViewMediator",
+   "lines": 6,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 270820,
+   "component": "MediaExtractor",
+   "lines": 39,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 942185,
+   "component": "MediaPlayer",
+   "lines": 2,
+   "label": "failure_other_kind",
+   "message": "mediaplayer went away with unhandled events"
+  },
+  {
+   "n": 30863,
+   "component": "MediaProcessHandler",
+   "lines": 419,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 39437,
+   "component": "MediaProcessHandler",
+   "lines": 179,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 161793,
+   "component": "OMX-VDEC-1080P",
+   "lines": 8,
+   "label": "unclear"
+  },
+  {
+   "n": 161780,
+   "component": "OMX-VDEC-1080P",
+   "lines": 4,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 161789,
+   "component": "OMX-VDEC-1080P",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 161790,
+   "component": "OMX-VDEC-1080P",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 161791,
+   "component": "OMX-VDEC-1080P",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 161867,
+   "component": "OMX-VDEC-1080P",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 500989,
+   "component": "OMXNodeInstance",
+   "lines": 32,
+   "label": "failure_other_kind",
+   "message": "setConfig(32e00ba:google.vorbis.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)"
+  },
+  {
+   "n": 161794,
+   "component": "OMXNodeInstance",
+   "lines": 8,
+   "label": "failure_other_kind",
+   "message": "getConfig(32e00b6:qcom.decoder.avc, ??(0x7f000062)) ERROR: UnsupportedSetting(0x80001019)"
+  },
+  {
+   "n": 270861,
+   "component": "OMXNodeInstance",
+   "lines": 3,
+   "label": "failure_other_kind",
+   "message": "setConfig(32e00b8:google.mp3.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)"
+  },
+  {
+   "n": 979128,
+   "component": "QCamera",
+   "lines": 2,
+   "label": "unclear"
+  },
+  {
+   "n": 971520,
+   "component": "QCamera2HWI",
+   "lines": 3,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971029,
+   "component": "QCamera2HWI",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971119,
+   "component": "QCamera2HWI",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971236,
+   "component": "QCameraHWI_Mem",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971095,
+   "component": "QCameraParameters",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971160,
+   "component": "QCameraParameters",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 270864,
+   "component": "SimpleSoftOMXComponent",
+   "lines": 140,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 271430,
+   "component": "SimpleSoftOMXComponent",
+   "lines": 106,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 270867,
+   "component": "SimpleSoftOMXComponent",
+   "lines": 105,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 270865,
+   "component": "SimpleSoftOMXComponent",
+   "lines": 42,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 774222,
+   "component": "SurfaceFlinger",
+   "lines": 9,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 153488,
+   "component": "VideoCapabilities",
+   "lines": 30,
+   "label": "failure_known_kind",
+   "event": "codec/unsupported_profile",
+   "message": "Unrecognized profile 2130706433 for video/avc"
+  },
+  {
+   "n": 153508,
+   "component": "VideoCapabilities",
+   "lines": 10,
+   "label": "failure_known_kind",
+   "event": "codec/unsupported_profile",
+   "message": "Unrecognized profile/level 0/3 for video/mpeg2"
+  },
+  {
+   "n": 153513,
+   "component": "VideoCapabilities",
+   "lines": 10,
+   "label": "failure_known_kind",
+   "event": "codec/unsupported_profile",
+   "message": "Unsupported mime video/wvc1"
+  },
+  {
+   "n": 971010,
+   "component": "[HWCamera] BShutterConfig",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971014,
+   "component": "[HWCamera] BShutterConfig",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971021,
+   "component": "[HWCamera] BShutterConfig",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970998,
+   "component": "[HWCamera] BShutterLibLoader",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971005,
+   "component": "[HWCamera] BShutterLibLoader",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970923,
+   "component": "[HWCamera] HwaAlgoMemAllocatorManager",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "hwa_algo_mem_allocator_t *android::HwaAlgoMemAllocatorManager::getAllocator(int) fail,this type(1) allocator i"
+  },
+  {
+   "n": 979124,
+   "component": "[HWCamera] PostMediaServerThread",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970682,
+   "component": "[HWCamera] PostProcessCore",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979133,
+   "component": "[HWCamera] PostProcessCore",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970963,
+   "component": "[HWCamera] VideoStabilization",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970964,
+   "component": "[HWCamera] VideoStabilization",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979215,
+   "component": "[HWCamera] VideoStabilization",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979217,
+   "component": "[HWCamera] VideoStabilization",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979218,
+   "component": "[HWCamera] VideoStabilization",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 275196,
+   "component": "audio_hw_utils",
+   "lines": 3,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 27613,
+   "component": "audio_route",
+   "lines": 25,
+   "label": "failure_known_kind",
+   "event": "audio/route_set_fail",
+   "message": "unable to find path 'gsm-mode'"
+  },
+  {
+   "n": 1053011,
+   "component": "cr_media",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971051,
+   "component": "mm-camera",
+   "lines": 141,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971478,
+   "component": "mm-camera",
+   "lines": 140,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971482,
+   "component": "mm-camera",
+   "lines": 140,
+   "label": "failure_other_kind",
+   "message": "<STATS_AIS ><ERROR> 1056: dsps_process_response_gyro: Query request denied, error code = 5, QId_valid = 1, Que"
+  },
+  {
+   "n": 971316,
+   "component": "mm-camera",
+   "lines": 11,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971209,
+   "component": "mm-camera",
+   "lines": 4,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971210,
+   "component": "mm-camera",
+   "lines": 4,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971321,
+   "component": "mm-camera",
+   "lines": 4,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971525,
+   "component": "mm-camera",
+   "lines": 3,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971049,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971295,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971367,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971368,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "failure_other_kind",
+   "message": "<STATS_AIS ><ERROR> 1002: dsps_send_request: Error preparing request message!"
+  },
+  {
+   "n": 971370,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "failure_other_kind",
+   "message": "<STATS_AIS ><ERROR> 1045: dsps_process_response_gyro: Request denied, error code = 5"
+  },
+  {
+   "n": 971371,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "failure_other_kind",
+   "message": "<ISP   ><ERROR> 90: rs_stats44_stats_config_update: error: max_support_h_rgn invalid 8"
+  },
+  {
+   "n": 971409,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "failure_other_kind",
+   "message": "<ISP   ><ERROR> 451: be_stats44_trigger_update: failed Denomitor is zero hnum 0 vnum 0"
+  },
+  {
+   "n": 971410,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971412,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 973160,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 978996,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 978997,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979005,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979007,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979008,
+   "component": "mm-camera",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970828,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<SENSOR><ERROR> 1203: module_sensor_init_session: can not fopen file: /data/misc/camera/antibanding_parm.dat"
+  },
+  {
+   "n": 970833,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970838,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 970997,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971034,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971035,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971037,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971045,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971048,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971052,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971057,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971064,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971249,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<IMGLIB><ERROR> 4525: faceproc_hw_comp_create: Library not loaded, handle=0x0, p_ops=0xece5438c"
+  },
+  {
+   "n": 971313,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<SENSOR><ERROR> 3930: module_sensor_load_chromatix_stream_on: can not fopen file: /data/misc/camera/startaec_p"
+  },
+  {
+   "n": 971315,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971320,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971364,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971365,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971369,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<STATS_AIS ><ERROR> 994: gyro_port_enable_sensor_dsps_intf: Error enabling Light!"
+  },
+  {
+   "n": 971404,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<IMGLIB><ERROR> 396: faceproc_comp_get_param: faceproc_comp_get_param:396] Error type 520"
+  },
+  {
+   "n": 971405,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<IMGLIB><ERROR> 1701: faceproc_sw_wrapper_get_config: Null pointer p_handle=0x0, p_config=0xe637a5ec"
+  },
+  {
+   "n": 971406,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<IMGLIB><ERROR> 318: faceproc_comp_set_param: Error param=521"
+  },
+  {
+   "n": 971407,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<IMGLIB><ERROR> 3394: module_faceproc_client_exec: rc -4"
+  },
+  {
+   "n": 971411,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<ISP   ><ERROR> 515: rs_stats44_trigger_update: error: max_algo_support_h_rgn 4 invalid"
+  },
+  {
+   "n": 971413,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<ISP   ><ERROR> 531: isp_pipeline42_create_module_cfg_mask: invalid module id 42"
+  },
+  {
+   "n": 971420,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971529,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<ISP   ><ERROR> 230: ihist_stats44_stats_config_validate: Invalid IHIST ROI from 3A 0 0 0 0"
+  },
+  {
+   "n": 971535,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971536,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971537,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979012,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979013,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<IFACE ><ERROR> 12231: iface_util_post_bus_msg: :0 failed: 0x0 0x0"
+  },
+  {
+   "n": 979056,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 979261,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<ISP   ><ERROR> 913: isp_port_check_caps_unreserve: ISP session resource not dellocated in time"
+  },
+  {
+   "n": 979267,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<ISP   ><ERROR> 517: isp_module_stop_session: warning: ISP resource is not freed on time!"
+  },
+  {
+   "n": 979310,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<SENSOR><ERROR> 1481: module_sensor_deinit_session: can not fopen file /data/misc/camera/startaec_parm.dat"
+  },
+  {
+   "n": 979311,
+   "component": "mm-camera",
+   "lines": 1,
+   "label": "failure_other_kind",
+   "message": "<SENSOR><ERROR> 1496: module_sensor_deinit_session: can not fopen file /data/misc/camera/antibanding_parm.dat"
+  },
+  {
+   "n": 971399,
+   "component": "mm-camera-iface2",
+   "lines": 2,
+   "label": "not_a_failure"
+  },
+  {
+   "n": 971401,
+   "component": "mm-camera-iface2",
+   "lines": 1,
+   "label": "not_a_failure"
+  }
+ ]
+}

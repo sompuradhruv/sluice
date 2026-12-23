@@ -1,6 +1,6 @@
 // Guide layer: plain-language help on top of the site.
 //   - "i" marks: a small button next to a term opens a short explanation (INFO below);
-//   - a guided tour: nine stops, each with one sentence to say;
+//   - a guided tour: ten stops, each with one sentence to say;
 //   - Back / Next buttons under every page, in the tour's order;
 //   - long paragraphs are folded to three lines with a "Read more" button;
 //   - a glossary page built from the same explanations.
@@ -68,6 +68,9 @@ export const INFO = {
   synthetic: ["Generated data", "Training examples produced by a generator written for this project, not collected from real devices. It makes labelled data cheap, and it is also this project's main weakness."],
   ablation: ["Ablation", "Taking one part out of the system and measuring again, to see how much that part matters."],
   seed: ["Seed", "A number that fixes the random choices in a training run. Repeating a run with other seeds shows how much of a result is luck."],
+  cascade: ["Cascade", "Two models in a row. The small one answers first, and only the answers it is unsure about are handed to the big one, so most requests stay fast and cheap."],
+  refit: ["Refitting the gate", "Fitting the gate again with extra examples: here about a thousand lines from a real phone log, marked as \"not a multimedia failure\"."],
+  knownkind: ["A kind Sluice knows", "Sluice can only name the kinds of failure on its list: 18, or 24 with the audio add-on. A real failure of any other kind is outside what it can report."],
   reallog: ["Real log", "A log recorded on an actual phone, here from the public Loghub collection, as opposed to the generated logs the model was trained on."],
 };
 
@@ -77,8 +80,10 @@ export const PAGES = {
   "results/accuracy": ["This page: accuracy", "The table shows how often every field of a record is right, on five test sets, easiest first. Compare the first two rows: Sluice against a hand-written rule program. \"Held-out, final\" is the honest number, because the model never saw that wording."],
   "results/training": ["This page: how it got here", "The first version looked excellent and failed on new wording. This page tells what its mistakes showed, what was changed in the training data each time, and how much one part of the model, the copy mechanism, is worth when it is taken out."],
   "results/finetune": ["This page: adding audio", "A new area, audio, was added without retraining the model: a small add-on, called a LoRA adapter, trained on 800 examples. The charts show how the result depends on the add-on's size and on how many examples it gets, and what happens to the areas the model already knew."],
-  "results/confidence": ["This page: confidence and whole logs", "Two questions. Does the model know when it is unsure? And can it go through a whole log and tell its own kind of failure from everything else? The second works on generated logs and still raises false alarms on a real phone log, which is shown here."],
-  "results/llm": ["This page: against a language model", "The same test given to a pretrained language model hundreds of times larger. Only told what to do, it fails. After a short training run it is clearly more accurate than Sluice on new wording. The second table shows what each one costs: size, speed and hardware."],
+  "results/confidence": ["This page: confidence and whole logs", "Two questions. Does the model know when it is unsure? And can it go through a whole log and tell its own kind of failure from everything else? Both are measured here on generated logs. The test on a real phone's log has its own tab, On real logs."],
+  "results/llm": ["This page: against a language model", "The same test given to a pretrained language model hundreds of times larger. Only told what to do, it fails. After a short training run it is clearly more accurate than Sluice on new wording, every time it was trained. The second table shows what each one costs: size, speed and hardware."],
+  "results/cascade": ["This page: using both", "The small model answers every incident first. Only the answers it is unsure about are handed to the big language model. The chart shows accuracy rising as more is handed over: quickly on familiar input, slowly on brand-new wording, where the small model is sometimes sure and wrong."],
+  "results/real": ["This page: on real logs", "The hardest test. Everything else is measured on generated logs; here the model reads a real phone's log of over 1.5 million lines. Three results: it raised false alarms, real examples fixed part of that, and it found none of the real failures of a kind it knows, while most real failures are kinds it was never taught."],
   "results/size": ["This page: size, speed, limits", "How big and how fast the model is, and its hard limits: how much text it reads at once and what it leaves out."],
   "how/architecture": ["This page: how it works", "The diagram follows one log line through the model. Two ideas matter most. Values are copied from the text rather than spelled from memory, and a rule checker only lets through answers that fit the form."],
   "how/fields": ["This page: the record", "The form itself: every field of a record, what it means, and whether its value is picked from a fixed list or copied from the text."],
@@ -97,9 +102,11 @@ const BY_TEXT = {
   "classical baseline": "baseline", "baseline": "baseline", "sluice": "sluice", "llm, prompted": "llmprompted", "llm, fine-tuned": "llmft", "fine-tuned llm": "llmft",
   "valid records, fine-tuned llm": "valid", "invented values, fine-tuned llm": "invented", "difference, points (95% interval)": "interval",
   "kept by the gate": "gate", "highest relevance score": "relevance", "relevance": "relevance", "whole-log mode": "wholelog",
+  "first gate kept": "gate", "refitted gate kept": "refit", "gate kept": "gate", "kind, by reading": "knownkind", "hand over to the llm when sluice's confidence is": "cascade",
+  "the fix: show the gate real lines": "refit", "false alarms on a real phone log": "falsealarm", "finding the log's real failures": "reallog", "trained three times": "seed",
   "severity": "sev", "subsystem": "sub", "event": "evt", "component": "comp", "code": "code", "device": "dev",
   "adapters": "adapter", "why copying is exact": "copyhead", "why the output cannot be malformed": "constraint", "knowing what is not an incident": "gate",
-  "size and speed": "int8", "what each one costs": "llm", "on a real android log": "reallog", "whole-log mode on the full real android log": "reallog",
+  "size and speed": "int8", "what each one costs": "llm",
   "sub": "sub", "sev": "sev", "comp": "comp", "evt": "evt", "dev": "dev", "parameters": "parameters", "three iterations, each from reading failures in the database": "ablation",
   "record": "record", "log input": "log", "input tokens": "tokens", "output tokens": "copyshare", "schema constraint": "constraint", "audio adapter": "adapter",
 };
@@ -157,10 +164,11 @@ export const STOPS = [
   ["home", "What it is", "Engineers read thousands of log lines to find what broke. This tool reads them and fills in a small form for each failure."],
   ["try", "See it work", "I paste a raw log line and press Extract. The amber values are copied straight from the text, so the model cannot make them up. Changing the error code in the text changes it in the record."],
   ["results/accuracy", "How often it is right", "On familiar wording it is right almost every time. On wording it has never seen it is right about seven times in ten, which beats a hand-written rule program."],
-  ["results/llm", "Against a much bigger AI model", "I also fine-tuned a pretrained language model hundreds of times larger on the same examples. It is clearly more accurate on new wording, but it needs a GPU. Mine fits in a browser tab. I report both."],
+  ["results/llm", "Against a much bigger AI model", "I also fine-tuned a pretrained language model hundreds of times larger on the same examples. It is clearly more accurate on new wording, every time I trained it, but it needs a GPU. Mine fits in a browser tab."],
+  ["results/cascade", "Using both together", "So I use both. The small model answers first and hands over only what it is unsure about. On noisy input that matches the big model with one request in ten. On brand-new wording it closes part of the gap."],
   ["how/architecture", "How it works", "A small transformer reads the line. A copy mechanism points at values in the text, and a rule checker keeps every answer in the right format."],
   ["results/finetune", "Teaching it something new", "To add audio I did not retrain the model. I trained a small add-on, called a LoRA adapter, on 800 examples."],
-  ["results/confidence", "Whole log files, and where it fails", "It can go through a whole log and set aside other components' errors. On a real phone log it still raises false alarms, and that is measured and shown here."],
+  ["results/real", "A real phone's log, and where it fails", "I ran it on a real phone log of over 1.5 million lines. It raised false alarms, and real examples fixed part of that. It found none of the real failures it knows by name, and most are kinds I never taught it."],
   ["data/evaluation", "Every number can be checked", "All examples, experiments and predictions are in one database, and this page lets anyone query it. A second database behind the API collects corrections."],
   ["about/limits", "What it cannot do", "The training data is generated, not real, and a bigger model beats it on accuracy. The limits are written down, with numbers."],
 ];
