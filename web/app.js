@@ -1,4 +1,5 @@
 // The Sluice site.  No framework and no third-party requests.
+// Pages: Start, Try it, Results (stories.js draws the large figures), How it works (diagram.js), Data, API.
 //
 // It is the front end of the API named in config.js: extraction, whole-log mining, SQL and the live-database view go
 // to the server when it answers.  A JavaScript port of the model (engine.js) draws the token view, and takes over
@@ -6,7 +7,9 @@
 // (sql.js, SQLite compiled to JavaScript, in vendor/).  Figures come from charts.js.
 import { Engine, candidates } from "./engine.js";
 import { figure, groupedBars, dumbbell, lines, scatter, histPair, pct, C, T, readTheme } from "./charts.js";
-import { setupGuide, onRoute as guideRoute } from "./guide.js";
+import { setupGuide, onRoute as guideRoute, INFO } from "./guide.js";
+import { renderStories, hbars, setLatency } from "./stories.js";
+import { renderDiagram, renderFields } from "./diagram.js";
 
 const $ = (id) => document.getElementById(id);
 const J = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); });
@@ -110,6 +113,53 @@ function renderDecode(res, eng) {
   });
 }
 
+// Character ranges of the input that were copied into the record, in reading order.
+function copiedRanges(res, spans) {
+  const out = [];
+  for (const [f, ps] of Object.entries(spans)) if (ps.length) out.push({ f, a: res.src.spans[ps[0]][0], b: res.src.spans[ps[ps.length - 1]][1] });
+  return out.sort((x, y) => x.a - y.a);
+}
+
+// The input text with every copied value marked: <mark data-f="dev">imx766</mark>.  tag adds the field's short name.
+function renderLinked(host, text, ranges, tag = true) {
+  host.replaceChildren();
+  let prev = 0;
+  for (const r of ranges) {
+    if (r.a < prev) continue;
+    host.append(text.slice(prev, r.a));
+    const m = el("mark", "", text.slice(r.a, r.b));
+    m.dataset.f = r.f; m.tabIndex = 0; m.title = `Copied into ${FIELD_NAMES[r.f]}`;
+    if (tag) m.append(el("sup", "", r.f));
+    host.append(m);
+    prev = r.b;
+  }
+  host.append(text.slice(prev));
+}
+
+// Point at a value in the log or a field in the record: both light up, and on a wide screen a line joins them.
+function setLink(field) {
+  document.querySelectorAll("#linkview mark, #rec .frow").forEach((e) => e.classList.toggle("on", !!field && e.dataset.f === field));
+  document.querySelectorAll("#srcview .st").forEach((s) => (s.style.outline = field && s.dataset.f === field ? "2px solid var(--ink)" : ""));
+  const svg = $("wire"), NS = "http://www.w3.org/2000/svg";
+  svg.replaceChildren();
+  if (!field) return;
+  const m = document.querySelector(`#linkview mark[data-f="${field}"]`), v = document.querySelector(`#rec .frow[data-f="${field}"] .v`);
+  if (!m || !v) return;
+  const box = $("pane-one").getBoundingClientRect(), a = m.getBoundingClientRect(), b = v.getBoundingClientRect();
+  if (b.left < a.right + 24) return;                    // the columns are stacked: no room for a line
+  const x1 = a.right - box.left + 2, y1 = a.top + a.height / 2 - box.top, x2 = b.left - box.left - 8, y2 = b.top + b.height / 2 - box.top, mx = (x1 + x2) / 2;
+  const mk = (t, at) => { const e = document.createElementNS(NS, t); for (const k in at) e.setAttribute(k, at[k]); svg.append(e); };
+  mk("path", { d: `M${x1},${y1}C${mx},${y1} ${mx},${y2} ${x2},${y2}` });
+  mk("circle", { cx: x1, cy: y1, r: 3.5 }); mk("circle", { cx: x2, cy: y2, r: 3.5 });
+}
+
+function showFieldInfo(k, res) {
+  const box = $("fieldinfo"), copied = COPY.has(k);
+  box.hidden = false;
+  box.replaceChildren(el("b", "", FIELD_NAMES[k]), el("span", "tag " + (copied ? "copy" : "enum"), copied ? "copied from the log" : "picked from a list"), el("br"),
+    (INFO[k]?.[1] || st.model?.field_doc?.[k] || "") + ` The model's confidence in this field: ${((res.fieldConf[k] ?? 0) * 100).toFixed(0)}%.`);
+}
+
 function renderRecord(res, spans) {
   const host = $("rec");
   host.replaceChildren();
@@ -117,6 +167,8 @@ function renderRecord(res, spans) {
   for (const k of KEYS) {
     if (!(k in res.record)) continue;
     const row = el("div", "frow");
+    row.dataset.f = k; row.tabIndex = 0; row.setAttribute("role", "button");
+    row.setAttribute("aria-label", `${FIELD_NAMES[k]}: ${res.record[k]}. Select for an explanation.`);
     const name = el("span", "k", FIELD_NAMES[k] || k);
     name.title = `Field "${k}" in the record`;
     row.append(name);
@@ -127,11 +179,37 @@ function renderRecord(res, spans) {
     c.title = `confidence ${((res.fieldConf[k] ?? 0) * 100).toFixed(1)}%`;
     c.append(ci);
     row.append(c);
-    row.addEventListener("pointerenter", () => document.querySelectorAll(`#srcview .st`).forEach((s) => (s.style.outline = s.dataset.f === k ? "2px solid var(--ink)" : "")));
-    row.addEventListener("pointerleave", () => document.querySelectorAll(`#srcview .st`).forEach((s) => (s.style.outline = "")));
+    row.addEventListener("pointerenter", () => setLink(k));
+    row.addEventListener("pointerleave", () => setLink(null));
+    row.addEventListener("focus", () => setLink(k));
+    row.addEventListener("blur", () => setLink(null));
+    row.addEventListener("click", () => showFieldInfo(k, res));
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showFieldInfo(k, res); } });
     host.append(row);
   }
   if (!host.children.length) host.append(el("div", "frow", "No record."));
+}
+
+// The same input decoded with the schema constraint and without it, side by side.
+function renderCompare() {
+  const box = $("cmp");
+  if (box.hidden || !st.last) return;
+  const { text, eng } = st.last, on = eng.extract(text, { constrained: true }), off = eng.extract(text, { constrained: false });
+  const diff = KEYS.filter((k) => (on.record[k] ?? null) !== (off.record[k] ?? null)), p = el("p");
+  if (!diff.length && !off.problems.length) p.append(el("b", "", "Same record either way. "), "On this input the model's own first choices already fit the form, so the constraint had nothing to correct. Try another example.");
+  else p.append(el("b", "", `Without the constraint, ${diff.length || "no"} field${diff.length === 1 ? "" : "s"} would differ. `),
+    off.problems.length ? `Left to itself the model breaks the form: ${off.problems.join("; ")}.` : "Left to itself the model still writes a valid record, but a different one.");
+  box.replaceChildren(p);
+  if (!diff.length) return;
+  const t = el("table"), hr = t.createTHead().insertRow(), tb = t.createTBody();
+  for (const h of ["Field", "Constraint on", "Constraint off"]) hr.append(el("th", "", h));
+  for (const k of KEYS) {
+    if (on.record[k] == null && off.record[k] == null) continue;
+    const tr = tb.insertRow();
+    if (diff.includes(k)) tr.className = "d";
+    tr.insertCell().textContent = k; tr.insertCell().textContent = on.record[k] ?? "(absent)"; tr.insertCell().textContent = off.record[k] ?? "(absent)";
+  }
+  box.append(t);
 }
 
 function run() {
@@ -146,6 +224,13 @@ function run() {
   renderRecord(res, spans);
   renderSource(res, text, spans);
   renderDecode(res, eng);
+  const ranges = copiedRanges(res, spans);
+  renderLinked($("linkview"), text, ranges);
+  $("linkbox").hidden = !ranges.length;
+  setLink(null);
+  $("fieldinfo").hidden = true;
+  renderCompare();
+  renderApiExample();
   const known = st.examples.find((e) => e.text === text);
   const msg = $("status");
   msg.replaceChildren();
@@ -154,15 +239,15 @@ function run() {
     msg.append(`Not a valid record: ${res.problems.join("; ")}.`);
   } else {
     led("ok", "Valid");
-    msg.append("Valid record. Every copied value occurs in the input. ");
+    msg.append(ranges.length ? "Valid record. Every amber value was copied from the input. " : "Valid record. ");
   }
   const thr = eng.gate?.threshold;
-  if (!known && res.relevance != null && res.relevance < thr) msg.append(`The relevance gate scores this input ${res.relevance.toFixed(2)}, under its threshold of ${thr.toFixed(2)}: it does not look like an incident from a subsystem this model knows, and whole-log mode would set it aside.`);
+  if (!known && res.relevance != null && res.relevance < thr) msg.append(`The relevance check scores this input ${res.relevance.toFixed(2)}, under its bar of ${thr.toFixed(2)}: it does not look like a failure Sluice knows, and whole-log mode would set it aside. The extractor always answers anyway, here with ${(res.conf * 100).toFixed(0)}% confidence, which is why the two scores are kept apart.`);
   if (known) {
     const diff = KEYS.filter((k) => (known.label[k] ?? null) !== (res.record[k] ?? null));
     if (!diff.length) msg.append("Matches the label for this test incident.");
     else msg.append(`Differs from the label in ${diff.map((k) => `${k} (label: ${known.label[k] ?? "absent"})`).join(", ")}.`);
-    if (known.subsystem === "audio" && !$("sw-adapter").checked) msg.append(" This is an audio incident and the base model has never seen audio: switch the audio adapter on.");
+    if (known.subsystem === "audio") msg.append($("sw-adapter").checked ? " This is an audio line, read with the audio adapter switched on." : " This is an audio incident and the base model has never seen audio: switch the audio adapter on under Advanced settings.");
   }
   const ov = res.steps.filter((s) => s.overridden).length;
   $("meter").textContent = `${res.src.ids.length} tokens in, ${res.steps.length} out; confidence ${(res.conf * 100).toFixed(0)}%` + (res.relevance != null ? `, relevance ${res.relevance.toFixed(2)}` : "") + (constrained && ov ? `; the constraint stepped in ${ov} time${ov === 1 ? "" : "s"}` : "");
@@ -242,49 +327,115 @@ function openFix() {
   inputs.sub.focus();
 }
 
-function setExample(i) {
-  st.exIdx = i;
-  $("log").value = st.examples[i].text;
-  document.querySelectorAll("#examples button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.i === i)));
+// ------------------------------------------------------------------ examples: one set for the start page and for Try it
+const HOME_LINE = "<3>[ 5739.303916] exynos-is: sensor imx766 i2c transfer failed on bus 2 rc=-110";
+// Errors from other parts of a phone, written by this project's generator.  Only the ones the relevance check sets aside are offered.
+const UNRELATED = ["E/PowerHal( 4786): failed to set interactive hint: -71", "03-14 20:21:05.820 31303 23952 E WifiService: Failed to connect to network 50927: reason=3",
+  "09-27 21:11:06.595 19017 21235 E installd: failed to dexopt package, status 1", "<3>[ 6891.107352] sdhci: timeout waiting for hardware interrupt"];
+const CAT_NAMES = { camera: "Camera", codec: "Video codec", display: "Display", audio: "Audio", unrelated: "Unrelated line" };
+
+function buildCats() {
+  const right = (e) => KEYS.every((k) => (e.label[k] ?? null) === (st.base.extract(e.text).record[k] ?? null));
+  const by = (sub) => st.examples.filter((e) => e.subsystem === sub).map((e) => ({ e, ok: sub === "audio" ? 1 : +right(e), fin: +(e.split === "test_final") }))
+    .sort((a, b) => b.ok - a.ok || b.fin - a.fin).map((x) => x.e.text);
+  const thr = st.base.gate?.threshold ?? 0;
+  st.cats = { camera: [HOME_LINE, ...by("camera")], codec: by("codec"), display: by("display"), audio: by("audio"),
+    unrelated: UNRELATED.filter((t) => { const r = st.base.extract(t).relevance; return r != null && r < thr; }) };
+  st.cat = "camera"; st.catAt = { camera: 0, codec: 0, display: 0, audio: 0, unrelated: 0 };
+}
+const isExampleText = (v) => !v.trim() || Object.values(st.cats || {}).some((l) => l.includes(v));
+
+function showExample(cat, at = st.catAt[cat]) {
+  const list = st.cats[cat];
+  if (!list?.length) return;
+  st.cat = cat; st.catAt[cat] = ((at % list.length) + list.length) % list.length;
+  $("log").value = list[st.catAt[cat]];
+  document.querySelectorAll("#examples button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === cat)));
+  // audio lines need the adapter: switch it on for them, and back off when leaving if this is what switched it on
+  const sw = $("sw-adapter");
+  if (cat === "audio" && st.audio && !sw.checked) { sw.checked = true; st.autoAdapter = true; }
+  else if (cat !== "audio" && st.autoAdapter) { sw.checked = false; st.autoAdapter = false; }
   run();
 }
+function clearExample() { document.querySelectorAll("#examples button").forEach((b) => b.setAttribute("aria-pressed", "false")); }
 
 function setupBoard() {
-  const host = $("examples"), names = { test_final: "Held-out", test_ood: "Held-out", test_noisy: "Noisy", audio_test_ood: "Audio" };
-  const fmt = { threadtime: "logcat", brief: "logcat brief", kernel: "kernel", ticket: "ticket" };
-  let lastGroup = "";
-  const picks = [];
-  for (const [split, max] of [["test_final", 4], ["test_ood", 1], ["test_noisy", 1], ["audio_test_ood", 2]]) {
-    const seen = new Set();
-    st.examples.forEach((e, i) => {
-      const key = split === "test_final" ? e.subsystem + e.format : e.format;
-      if (e.split !== split || seen.has(key) || seen.size >= max) return;
-      seen.add(key); picks.push(i);
-    });
-  }
-  for (const i of picks) {
-    const e = st.examples[i];
-    if (names[e.split] !== lastGroup) { lastGroup = names[e.split]; host.append(el("span", "grp", lastGroup)); }
-    const b = el("button", "", `${e.subsystem}, ${fmt[e.format]}`);
-    b.type = "button"; b.dataset.i = i; b.setAttribute("aria-pressed", "false");
-    b.addEventListener("click", () => setExample(i));
+  const host = $("examples");
+  for (const cat of Object.keys(CAT_NAMES)) {
+    if (!st.cats[cat].length || (cat === "audio" && !st.audio)) continue;
+    const b = el("button", "", CAT_NAMES[cat]);
+    b.type = "button"; b.dataset.cat = cat; b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", () => showExample(cat));
     host.append(b);
   }
   $("run").addEventListener("click", run);
-  $("shuffle").addEventListener("click", () => setExample((st.exIdx + 1) % st.examples.length));
+  $("shuffle").addEventListener("click", () => showExample(st.cat, st.catAt[st.cat] + 1));
+  $("reset").addEventListener("click", () => showExample(st.cat));
   $("sw-constrain").addEventListener("change", run);
-  $("sw-adapter").addEventListener("change", run);
+  $("sw-adapter").addEventListener("change", () => { st.autoAdapter = false; run(); });
   $("run-where").addEventListener("change", () => { privacyNote(); run(); });
   $("fb-ok").addEventListener("click", () => st.last && sendFeedback(st.last.res.record));
   $("fb-fix").addEventListener("click", openFix);
   $("log").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") run(); });
+  $("log").addEventListener("input", clearExample);
   $("copy").addEventListener("click", async () => {
     if (!st.last) return;
     try { await navigator.clipboard.writeText(JSON.stringify(st.last.res.record, null, 2)); $("copy").textContent = "Copied"; }
     catch { $("copy").textContent = "Copy blocked"; }
     setTimeout(() => ($("copy").textContent = "Copy JSON"), 1400);
   });
-  if (!$("log").value) setExample(picks[0] ?? 0); else run();
+  $("cmp-btn").addEventListener("click", () => {
+    const box = $("cmp"); box.hidden = !box.hidden;
+    $("cmp-btn").setAttribute("aria-expanded", String(!box.hidden));
+    $("cmp-btn").textContent = box.hidden ? "Compare: schema constraint off" : "Hide the comparison";
+    renderCompare();
+  });
+  // values in the log light up their field, and the other way round
+  const lv = $("linkview"), over = (e) => { const m = e.target.closest?.("mark[data-f]"); if (m) setLink(m.dataset.f); }, out = (e) => { if (e.target.closest?.("mark[data-f]")) setLink(null); };
+  lv.addEventListener("pointerover", over); lv.addEventListener("pointerout", out); lv.addEventListener("focusin", over); lv.addEventListener("focusout", out);
+  lv.addEventListener("click", (e) => { const m = e.target.closest("mark[data-f]"); if (m && st.last) showFieldInfo(m.dataset.f, st.last.res); });
+  document.addEventListener("click", (e) => { const a = $("adv"); if (a.open && !a.contains(e.target)) a.open = false; });
+  if (!$("log").value) showExample("camera", 0); else run();
+}
+
+// ------------------------------------------------------------------ start page: the same model, on one line at a time
+const HOME_NAMES = { sub: "Part of the device", sev: "How serious", evt: "What happened", comp: "Written by", dev: "Hardware part", code: "Error code", codec: "Video format", res: "Resolution", fps: "Frames per second", ms: "Time, in ms", n: "Count" };
+const HOME_ORDER = ["sub", "sev", "evt", "comp", "dev", "code", "codec", "res", "fps", "ms", "n"];
+function setupHome() {
+  const demo = $("h-demo"), at = { camera: 0, codec: 0, display: 0, unrelated: 0 }, thr = st.base.gate?.threshold ?? 0;
+  let cat = "camera", shown = HOME_LINE;
+  const show = () => {
+    const list = st.cats[cat];
+    if (!list.length) return;
+    const text = (shown = list[at[cat] % list.length]), res = st.base.extract(text), aside = res.relevance != null && res.relevance < thr;
+    renderLinked($("h-log"), text, aside ? [] : copiedRanges(res, fieldSpans(res)), false);
+    const dl = $("h-rec");
+    dl.replaceChildren();
+    if (aside) {
+      const dd = el("dd", "setaside");
+      dd.append(el("b", "", "Set aside: not a failure Sluice knows"), `This line is about another part of the phone. The relevance check scored it ${res.relevance.toFixed(2)}; anything under ${thr.toFixed(2)} is not reported.`);
+      dl.append(dd);
+    } else for (const k of HOME_ORDER) {
+      if (!(k in res.record)) continue;
+      const dt = el("dt", "", HOME_NAMES[k]), dd = el("dd");
+      if (INFO[k]) dt.dataset.info = k;
+      dd.dataset.k = k;
+      if (COPY.has(k)) { const m = el("mark", "", res.record[k]); m.dataset.f = k; m.tabIndex = 0; dd.append(m); } else dd.textContent = res.record[k];
+      dl.append(dt, dd);
+    }
+    $("h-hint").textContent = aside ? "Most error lines in a real log are like this one. Telling them from the failures that matter is half the job."
+      : "Amber values are copied straight from the text, not spelled from memory. Point at one to see where it came from.";
+  };
+  $("h-ex").querySelectorAll("button").forEach((b) => {
+    if (!st.cats[b.dataset.cat]?.length) { b.hidden = true; return; }
+    b.addEventListener("click", () => { cat = b.dataset.cat; $("h-ex").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); show(); });
+  });
+  $("h-next").addEventListener("click", () => { at[cat]++; show(); });
+  $("h-open").addEventListener("click", () => { setMode("one"); $("log").value = shown; clearExample(); run(); });
+  const light = (f) => demo.querySelectorAll("mark[data-f]").forEach((m) => m.classList.toggle("on", !!f && m.dataset.f === f));
+  const over = (e) => { const m = e.target.closest?.("mark[data-f]"); if (m) light(m.dataset.f); }, out = (e) => { if (e.target.closest?.("mark[data-f]")) light(null); };
+  demo.addEventListener("pointerover", over); demo.addEventListener("pointerout", out); demo.addEventListener("focusin", over); demo.addEventListener("focusout", out);
+  show();
 }
 
 // ------------------------------------------------------------------ whole-log mode
@@ -307,6 +458,7 @@ function privacyNote() {
 function setFile(name, text, truth = null) {
   st.file = { name, text, truth };
   st.mined = null;
+  $("sorted").hidden = true;
   $("flog").value = text.length > 3e5 ? text.slice(0, 3e5) : text;
   const n = text.split(/\r?\n/).length;
   $("fmeter").textContent = `${name}: ${nfmt(n)} lines` + (text.length > 3e5 ? " (the box shows the first 300 kB; the whole file will be read)" : "") + ".";
@@ -418,6 +570,7 @@ async function mineLog() {
       partial: st.abort || capped || (where !== "server" && all.length > cands.length) };
     $("prog").style.width = "100%";
     stats(nLines, all.length, inc, rows.length - inc);
+    renderSorted();
     renderFound();
     led("ok", "Done");
   } catch (e) {
@@ -435,45 +588,83 @@ function verdict(row, gold) {
   return g ? "missed" : null;
 }
 
+// How the file was sorted: one bar for the whole file, and the kinds of incident found.
+function renderSorted() {
+  const m = st.mined, box = $("sorted");
+  box.hidden = !m;
+  if (!m) return;
+  const inc = m.rows.filter((r) => r.incident), rej = m.rows.length - inc.length, quiet = Math.max(0, m.lines - m.rows.length);
+  const parts = [["a", quiet, "not examined: below warning level"], ["b", rej, "examined and set aside"], ["c", inc.length, "incidents"]];
+  $("stack").replaceChildren(...parts.map(([cls, v]) => { const i = el("i", cls); i.style.flex = `${v} 0 0`; i.hidden = !v; return i; }));
+  $("stack").setAttribute("aria-label", parts.map(([, v, t]) => `${nfmt(v)} ${t}`).join(", "));
+  $("stackkey").replaceChildren(...parts.map(([cls, v, t]) => { const s = el("span"); s.append(el("i", cls), `${nfmt(v)} ${t}`); return s; }));
+  const by = Object.entries(inc.reduce((a, r) => ((a[r.record.evt] = (a[r.record.evt] || 0) + 1), a), {})).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  barList($("byevent"), by.map(([label, n]) => ({ label, n })), "");
+  // the filters offer what this file actually contains
+  for (const [id, key, all] of [["f-sub", "sub", "All subsystems"], ["f-sev", "sev", "All severities"], ["f-evt", "evt", "All events"]]) {
+    const sel = $(id), keep = sel.value, vals = [...new Set(m.rows.map((r) => r.record[key]).filter(Boolean))].sort();
+    sel.replaceChildren(Object.assign(el("option", "", all), { value: "" }), ...vals.map((v) => Object.assign(el("option", "", v), { value: v })));
+    sel.value = vals.includes(keep) ? keep : "";
+  }
+}
+
 function renderFound() {
   const m = st.mined, host = $("found");
   if (!m) return;
   const gold = m.truth ? new Map(m.truth.map((t) => [t.line, t.record])) : null;
-  const showRej = $("show-rej").checked, rows = m.rows.filter((r) => showRej || r.incident);
+  const showRej = $("show-rej").checked, fs = $("f-sub").value, fv = $("f-sev").value, fe = $("f-evt").value;
+  const rows = m.rows.filter((r) => (showRej || r.incident) && (!fs || r.record.sub === fs) && (!fv || r.record.sev === fv) && (!fe || r.record.evt === fe));
   host.replaceChildren();
   const inc = m.rows.filter((r) => r.incident), per = m.rows.length ? m.ms / m.rows.length : 0;
-  // summary line
-  const top = Object.entries(inc.reduce((a, r) => ((a[r.record.evt] = (a[r.record.evt] || 0) + 1), a), {})).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([e, n]) => `${e} ×${n}`);
   let msg = `${m.name}: ${nfmt(inc.length)} incident${inc.length === 1 ? "" : "s"} in ${(m.ms / 1000).toFixed(1)} s` + (m.where === "server" ? " on the API server" : `, ${per.toFixed(0)} ms per examined line in this tab` + (m.threads > 1 ? ` on ${m.threads} worker threads` : "")) + ".";
-  if (top.length) msg += ` Most frequent: ${top.join(", ")}.`;
-  if (m.partial) msg += st.abort ? " Stopped early; the table covers the lines read so far." : ` Only the first ${nfmt(m.rows.length)} of ${nfmt(m.candidates)} warning-or-worse lines were examined` + (m.where === "server" ? " (the API's limit per request)." : ".");
+  if (m.partial) msg += st.abort ? " Stopped early; the list covers the lines read so far." : ` Only the first ${nfmt(m.rows.length)} of ${nfmt(m.candidates)} warning-or-worse lines were examined` + (m.where === "server" ? " (the API's limit per request)." : ".");
   if (gold) {
     const v = m.rows.map((r) => verdict(r, gold)), c = (x) => v.filter((y) => y === x).length, found = c("match") + c("differs");
     msg += ` Against this file's ${gold.size} labelled incidents: ${found} found, ${c("match")} with every field right, ${c("missed")} missed, ${c("false alarm")} false alarm${c("false alarm") === 1 ? "" : "s"}.`;
   }
   $("fmeter").textContent = msg;
   $("dl-csv").disabled = $("dl-json").disabled = !m.rows.length;
-  if (!rows.length) { host.append(el("p", "empty", m.rows.length ? "No line cleared the relevance threshold. Tick “Show lines set aside” to see what was examined." : "This text has no lines at warning level or worse in a format the reader knows (logcat threadtime, logcat brief, or kernel with a <level> prefix).")); return; }
-  const t = el("table"), hr = t.createTHead().insertRow();
-  const cols = [["Line", "r"], ...(gold ? [["Label check", ""]] : []), ["Severity", ""], ["Subsystem", ""], ["Event", ""], ["Component", ""], ["Code", ""], ["Device", ""], ["Other values", ""], ["Relevance", "r"], ["Confidence", "r"]];
-  for (const [h, cls] of cols) { const th = el("th", cls, h); th.scope = "col"; hr.append(th); }
-  const tb = t.createTBody();
-  for (const r of rows.slice(0, SHOWN)) {
-    const tr = tb.insertRow(), rec = r.record, td = (txt, cls) => { const c = tr.insertCell(); if (cls) c.className = cls; c.textContent = txt ?? ""; return c; };
-    if (!r.incident) tr.className = "rej";
-    tr.tabIndex = 0; tr.title = r.text;
-    td(r.line, "r");
-    if (gold) { const v = verdict(r, gold), c = tr.insertCell(); if (v) c.append(el("span", "mark " + (v === "match" ? "ok" : "miss"), v)); }
-    const sv = td(""); sv.append(el("i", "sev " + (rec.sev || "")), rec.sev || "");
-    td(rec.sub); td(rec.evt); td(rec.comp, "c"); td(rec.code, "c"); td(rec.dev, "c");
-    td(["codec", "res", "fps", "ms", "n"].filter((k) => rec[k] != null).map((k) => `${k}=${rec[k]}`).join(" "), "c");
-    td(r.relevance == null ? "" : r.relevance.toFixed(2), "r"); td(pct(r.confidence, 0), "r");
-    const open = () => { setMode("one"); $("log").value = r.text; document.querySelectorAll("#examples button").forEach((b) => b.setAttribute("aria-pressed", "false")); run(); $("board").scrollIntoView({ block: "start" }); };
-    tr.addEventListener("click", open);
-    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+  if (!rows.length) {
+    host.append(el("p", "empty", !m.rows.length ? "This text has no lines at warning level or worse in a format the reader knows (logcat threadtime, logcat brief, or kernel with a <level> prefix)."
+      : fs || fv || fe ? "Nothing matches these filters. Set them back to “All”." : "No line cleared the relevance threshold. Tick “Show lines set aside” to see what was examined."));
+    return;
   }
-  host.append(t);
+  const head = el("div", "head");
+  for (const h of ["Line", "Severity", "What happened", "Subsystem", "Copied values", gold ? "Label check" : "Relevance"]) head.append(el("span", "", h));
+  host.append(head);
+  for (const r of rows.slice(0, SHOWN)) {
+    const box = el("div", "inc" + (r.incident ? "" : " rej")), b = el("button"), rec = r.record, sv = el("span", "sv"), last = el("span", "rl");
+    b.type = "button"; b.setAttribute("aria-expanded", "false"); b.title = r.text;
+    sv.append(el("i", "sev " + (rec.sev || "")), rec.sev || "");
+    if (gold) { const v = verdict(r, gold); if (v) last.append(el("span", "mark " + (v === "match" ? "ok" : "miss"), v)); }
+    if (r.relevance != null) last.append(r.relevance.toFixed(2));
+    b.append(el("span", "ln", String(r.line)), sv, el("span", "ev", rec.evt || ""), el("span", "sb", rec.sub || ""),
+      el("span", "cp", ["comp", "code", "dev", "codec", "res", "fps", "ms", "n"].filter((k) => rec[k] != null).map((k) => rec[k]).join("   ")), last);
+    b.addEventListener("click", () => toggleDetail(box, b, r));
+    box.append(b);
+    host.append(box);
+  }
   if (rows.length > SHOWN) host.append(el("p", "empty", `${nfmt(rows.length - SHOWN)} more rows are in the download.`));
+}
+
+// One row opened: the original line with its copied values marked, and the record beside it.
+function toggleDetail(box, b, r) {
+  const open = box.classList.toggle("open");
+  b.setAttribute("aria-expanded", String(open));
+  box.querySelector(".det")?.remove();
+  if (!open) return;
+  const det = el("div", "det"), eng = st.mined.adapter && st.audio ? st.audio : st.base, res = eng.extract(r.text), lv = el("div", "linkview"), dl = el("dl");
+  renderLinked(lv, r.text, copiedRanges(res, fieldSpans(res)));
+  for (const k of KEYS) if (r.record[k] != null) dl.append(el("dt", "", FIELD_NAMES[k]), el("dd", COPY.has(k) ? "c" : "", r.record[k]));
+  const thr = st.mined.threshold;
+  dl.append(el("dt", "", "Relevance"), el("dd", "", r.relevance == null ? "not scored" : `${r.relevance.toFixed(2)}: ${r.incident ? "kept" : "set aside"}` + (thr != null ? ` (the bar is ${thr.toFixed(2)})` : "")),
+    el("dt", "", "Confidence"), el("dd", "", pct(r.confidence, 0)));
+  const acts = el("div", "acts"), go = el("button", "btn ghost sm", "Open in the one-incident view");
+  go.type = "button";
+  go.addEventListener("click", () => { setMode("one"); $("log").value = r.text; clearExample(); run(); $("board").scrollIntoView({ block: "start" }); });
+  acts.append(go);
+  det.append(lv, dl, acts);
+  box.append(det);
 }
 
 function download(name, type, body) {
@@ -497,7 +688,7 @@ function setupFileMode() {
     catch (e) { $("fmeter").textContent = `Could not load the sample log: ${e.message}`; }
   });
   $("mine").addEventListener("click", mineLog);
-  $("show-rej").addEventListener("change", renderFound);
+  for (const id of ["show-rej", "f-sub", "f-sev", "f-evt"]) $(id).addEventListener("change", renderFound);
   const csvCell = (v) => { const x = v == null ? "" : String(v); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
   $("dl-csv").addEventListener("click", () => {
     const m = st.mined; if (!m) return;
@@ -516,9 +707,9 @@ function measureLatency() {
   for (let k = 0; k < 3; k++) for (const t of texts) ts.push(st.base.extract(t).ms.total);
   ts.sort((a, b) => a - b);
   st.latency = ts[ts.length >> 1];
-  $("f-lat").textContent = `${st.latency.toFixed(0)} ms`;
   const cell = $("lat-live");
   if (cell) cell.textContent = `${st.latency.toFixed(0)} ms`;
+  setLatency(st.latency);
 }
 
 // ------------------------------------------------------------------ data-driven sections
@@ -605,7 +796,7 @@ function renderTables(S, M, runs, model) {
     $("gatenote").textContent = "The probe's pooling (mean and max over tokens, not mean alone) was chosen by looking at the held-out lines, so its held-out figures are slightly optimistic. " +
       (A ? `Merging the audio adapter changes the encoder, so the adapter ships its own probe: area under ROC ${A.in_distribution.probe_auroc.toFixed(3)} on seen wording and ${A.held_out.probe_auroc.toFixed(3)} on held-out wording, with ${pct(A.held_out.incidents_kept)} of held-out incidents kept. Adapting the encoder for a new subsystem makes "not mine" harder to tell.` : "");
   }
-  // a real Android log, small sample: what the first gate did with warnings and errors it had never seen the like of (tab "On real logs")
+  // a real Android log, small sample: what the first gate did with warnings and errors it had never seen the like of (story "Real phone logs")
   const R = runs["real-android"]?.metrics;
   if (R?.candidates) {
     $("real-sum").textContent = `${R.lines.toLocaleString("en-US")} lines of a real phone's framework log, from the Loghub collection. ${R.candidates} of them are at warning level or worse (${R.distinct_messages} distinct messages from ${R.components.length} components), ` +
@@ -615,7 +806,7 @@ function renderTables(S, M, runs, model) {
     const rt = $("realtbl").tBodies[0];
     for (const c of R.components) { const tr = rt.insertRow(); tr.insertCell().textContent = c.component; for (const v of [c.lines, c.kept, c.max_relevance.toFixed(2)]) { const d = tr.insertCell(); d.className = "r"; d.textContent = v; } }
   } else $("real-box").hidden = true;
-  // copy-head ablation, on the How it works tab
+  // copy-head ablation, under Accuracy
   if (M.nocopy && $("ablation")) {
     const a = M.nocopy, u = M["nocopy-unconstrained"], bu = M["base-unconstrained"];
     $("ablation").textContent = `Trained without the copy head (same data, same steps, a plain vocabulary softmax), the model reaches ${pct(a.test_id.exact_match)} in distribution and ${pct(a.test_final.exact_match)} on the final held-out set, against ${pct(b.test_id.exact_match)} and ${pct(b.test_final.exact_match)} with it` +
@@ -625,10 +816,11 @@ function renderTables(S, M, runs, model) {
   const bm = runs.base.metrics, bc = runs.base.config;
   row("Parameters", nParams.toLocaleString("en-US"), `${bc.enc_layers} encoder + ${bc.dec_layers} decoder layers, width ${bc.d}, ${bc.heads} heads, vocabulary ${bc.vocab}`);
   if (fp32) row("Weights, float32", (fp32 / 1e6).toFixed(2) + " MB", "PyTorch checkpoint");
-  if (int8) row("Weights, int8", (int8 / 1e6).toFixed(2) + " MB", "Matrices rounded to 8 bits per tensor, vectors kept in float32; its accuracy is the last block of the Accuracy table");
+  if (int8) row("Weights, int8", (int8 / 1e6).toFixed(2) + " MB", "Matrices rounded to 8 bits per tensor, vectors kept in float32; its accuracy is the last block of the table under Accuracy, View detailed results");
   if (lora) row("Audio adapter", `${(lora.config.update_bytes_fp32 / 1e3).toFixed(0)} kB`, `${lora.config.trainable_params.toLocaleString("en-US")} trainable parameters, rank ${lora.config.r}, ${(100 * lora.config.trainable_params / lora.config.total_params).toFixed(1)}% of the model`);
-  if (bm.latency_single_ms) row("Latency, PyTorch", `${bm.latency_single_ms.p50} ms`, `Median of ${bm.latency_single_ms.n} single requests, ${bm.latency_single_ms.threads} CPU threads; 95th percentile ${bm.latency_single_ms.p95} ms`);
-  if (S.numpy_latency_ms) row("Latency, NumPy runtime", `${S.numpy_latency_ms.p50} ms`, `What the API and the command line run: int8 weights, key/value cache, ${S.numpy_latency_ms.n} single requests; 95th percentile ${S.numpy_latency_ms.p95} ms`);
+  if (bm.latency_single_ms) row("Latency, PyTorch", `${bm.latency_single_ms.p50} ms`, `On the machine the model was built on: median of ${bm.latency_single_ms.n} single requests, ${bm.latency_single_ms.threads} CPU threads; 95th percentile ${bm.latency_single_ms.p95} ms`);
+  if (S.numpy_latency_ms) row("Latency, NumPy runtime", `${S.numpy_latency_ms.p50} ms`, `On the same machine. What the API and the command line run: int8 weights, key/value cache, ${S.numpy_latency_ms.n} single requests; 95th percentile ${S.numpy_latency_ms.p95} ms`);
+  if (st.llm?.sluice_cpu_ms) row("Latency, on a free cloud notebook's CPU", `${st.llm.sluice_cpu_ms} ms`, "Measured in the notebook that ran the language-model comparison, on the same machine as the language model");
   row("Latency, JavaScript in this tab", "measuring", "Median over 24 extractions in plain JavaScript on your device, one thread", "lat-live");
   if (bm.train_seconds) row("Training time", `${(bm.train_seconds / 60).toFixed(0)} min`, `${bc.steps} steps, batch ${bc.bs}, on 2 CPU cores, no GPU`);
   const nTest = ["test_id", "test_final", "test_fresh", "test_ood", "test_noisy"].reduce((a, k) => a + (S.counts[k] || 0), 0);
@@ -670,7 +862,7 @@ function renderLLM(d) {
     cell(pct(x.llm_prompted.exact)); cell(pct(x.baseline.exact[0])); cell(pct(x.llm_finetuned.valid)); cell(pct(x.llm_finetuned.invented));
   }
   const worstValid = Math.min(...all.map((x) => x.llm_finetuned.valid)), sluiceInvented = Math.max(...all.map((x) => x.sluice.invented));
-  $("llm-meta").textContent = `${f.n} incidents per test set, drawn once with a fixed seed, so Sluice's figures differ slightly from the Accuracy tab; the difference is paired on the same incidents. Settings were fixed before the run and the final set was scored once. ` +
+  $("llm-meta").textContent = `${f.n} incidents per test set, drawn once with a fixed seed, so Sluice's figures differ slightly from those under Accuracy; the difference is paired on the same incidents. Settings were fixed before the run and the final set was scored once. ` +
     `The LLM decodes freely, without Sluice's schema constraint: its answers were valid records ${pct(worstValid)} to 100% of the time, where Sluice's decoder makes every record valid${sluiceInvented === 0 ? " and never returned a value that is not in the input" : ""}. ` +
     `Measured ${d.date} with transformers ${d.versions.transformers} and peft ${d.versions.peft}; one fine-tuning run.`;
   const tr = $("llm-trade").tBodies[0], row = (a, b, k) => { const r = tr.insertRow(); r.insertCell().textContent = a; for (const v of [b, k]) { const e = r.insertCell(); e.className = "r"; e.textContent = v; } };
@@ -706,10 +898,8 @@ function renderLLM(d) {
     for (const e of R.examples_kept || []) { const tr = et.insertRow(); tr.insertCell().textContent = e.text; tr.insertCell().textContent = JSON.stringify(e.record); const r = tr.insertCell(); r.className = "r"; r.textContent = e.relevance.toFixed(2); }
     if (!(R.examples_kept || []).length) { const tr = et.insertRow(), x = tr.insertCell(); x.colSpan = 3; x.textContent = "The gate kept no line of the sample."; }
   }
-  // the start page, the overview and the real-log section on the confidence tab point here
-  $("h-llm-box").hidden = false; $("h-card-llm").hidden = false; $("h-llm").textContent = pct(f.llm_finetuned.exact); $("h-ratio").textContent = ratio;
-  const fl = $("f-llm");
-  if (fl) { fl.hidden = false; fl.replaceChildren("A pretrained LLM fine-tuned on the same data, ", el("b", "", `${ratio} times`), " the size, gets ", el("b", "", pct(f.llm_finetuned.exact)), ` on held-out phrasing where Sluice gets ${pct(f.sluice.exact[0])} on the same incidents (`, Object.assign(el("a", "", "Results, Against an LLM"), { href: "#/results/llm" }), ")"); }
+  // the start page shows the headline figure
+  $("h-llm-box").hidden = false; $("h-llm").textContent = pct(f.llm_finetuned.exact); $("h-ratio").textContent = ratio;
 }
 
 // Follow-up measurements, each shown only when its run exists: the gate refitted with real lines, the real log's own multimedia
@@ -719,16 +909,11 @@ function renderFollowup(runs, S) {
   const cell = (tr, t, cls = "r") => { const e = tr.insertCell(); e.className = cls; e.textContent = t; return e; };
   const R2 = runs["real-android"]?.metrics, RF = d?.real_logs_full, GF = S.gate?.base?.real, MD = runs["real-media"]?.metrics, CS = runs.cascade?.metrics;
 
-  // ---- tab: On real logs
+  // ---- story: Real phone logs (stories.js adds the large figures)
   if (R2?.candidates || RF?.examined || GF || MD) {
     $("realp-off").hidden = true; $("realp-on").hidden = false; $("sub-real").hidden = false; $("h-card-real").hidden = false;
     const K = MD?.known_kind_summary, a = GF?.generated_only, b = GF?.with_real_lines, none = (k, of) => (k ? `${k} of the ${of}` : `none of the ${of}`);
-    if (GF && MD) {
-      $("realp-lead").replaceChildren(el("b", "", "On a real phone log, Sluice does not work yet. "),
-        `It was trained on generated logs. On a real log of over ${Math.floor(GF.log_lines / 1e5) / 10} million lines, unrelated errors set off false alarms, which real examples only partly fix. The log's own failures are mostly kinds Sluice has no name for, and it found ${none(K.kept, K.messages)} it could have found.`);
-      $("realp-facts").hidden = false;
-      $("rf-before").textContent = pct(a.false_alarm_rate); $("rf-after").textContent = pct(b.false_alarm_rate); $("rf-found").textContent = `${K.kept} of ${K.messages}`;
-    } else $("realp-lead").replaceChildren(el("b", "", "Everything else on this site is measured on generated logs. "), "This page is the test on a real one. Only part of it has been run for this copy of the site.");
+    if (!(GF && MD)) $("realp-lead").replaceChildren(el("b", "", "Everything else on this site is measured on generated logs. "), "This page is the test on a real one. Only part of it has been run for this copy of the site.");
     if (GF) {
       $("gatefix").hidden = false;
       const worst = b.worst_components?.[0], G = S.gate.base, F = GF.first_gate_on_generated?.base, nNew = GF.n_seen_components_new_messages;
@@ -763,13 +948,9 @@ function renderFollowup(runs, S) {
         (MD.kept.length ? `The gate kept ${MD.kept.length} of the ${n(MD.messages)} messages: ${MD.kept.map((k) => `${k.component} (${n(k.lines)} ${k.lines === 1 ? "line" : "lines"}, ${what[k.label]})`).join(" and ")}. ` : `The gate kept none of the ${n(MD.messages)} messages. `) +
         "To reproduce: python scripts/real_logs.py --full, then python scripts/real_media.py.";
     }
-    const more = $("real-more"); more.hidden = false;
-    more.replaceChildren("Everything on this page is measured on generated logs. ", link("See what happened on a real phone's log", "#/results/real"), ".");
-    const fr = $("f-real");
-    if (fr && GF && MD) { fr.hidden = false; fr.replaceChildren("On a real phone log: false alarms on ", el("b", "", pct(b.false_alarm_rate)), ` of unrelated error lines after refitting the gate with real ones (${pct(a.false_alarm_rate)} before), and `, el("b", "", `${K.kept} of ${K.messages}`), " real failures of a known kind found (", link("Results, On real logs", "#/results/real"), ")"); }
   }
 
-  // ---- tab: Against an LLM, three training runs and the merged adapter
+  // ---- story: Against an LLM, three training runs and the merged adapter
   if (CS && d) {
     const sets = SPLITS.filter(([sp]) => CS.llm_seeds[sp] && CS.splits[sp]), f = CS.splits.test_final, k = CS.seeds.length;
     $("seeds-box").hidden = false;
@@ -781,7 +962,7 @@ function renderFollowup(runs, S) {
     tbl.tBodies[0].replaceChildren();
     for (const [sp, label] of sets) { const tr = tbl.tBodies[0].insertRow(); cell(tr, label, ""); for (const v of CS.llm_seeds[sp].exact) cell(tr, pct(v)); cell(tr, pct(CS.splits[sp].llm_mean)).style.fontWeight = 600; cell(tr, pct(CS.splits[sp].sluice)); }
     $("llm-meta").textContent = $("llm-meta").textContent.replace("; one fine-tuning run.", `. This table is one fine-tuning run; ${k} more are summarised below.`);
-    $("llm-next").replaceChildren("Two next steps: ", link("use both together", "#/results/cascade"), ", or distil the LLM into Sluice by labelling varied and real text with it and training the small model on that.");
+    $("llm-next").textContent = "Two next steps: use both together, as measured above, or distil the LLM into Sluice by labelling varied and real text with it and training the small model on that.";
     if (CS.speed) {
       const body = $("llm-trade").tBodies[0], tr = body.insertRow(Math.min(3, body.rows.length)), sp = CS.speed;
       cell(tr, "The same, with the adapter merged into the weights", ""); cell(tr, "does not apply"); cell(tr, `${n(Math.round(sp.single_request_ms_adapter_merged))} ms on the ${d.gpu} GPU`);
@@ -789,9 +970,9 @@ function renderFollowup(runs, S) {
     }
   }
 
-  // ---- tab: Using both
+  // ---- the cascade, inside the same story
   if (CS) {
-    $("casc-off").hidden = true; $("casc-on").hidden = false; $("sub-cascade").hidden = false; $("h-card-casc").hidden = false;
+    $("casc-on").hidden = false;
     const sets = SPLITS.filter(([sp]) => CS.splits[sp]), at = (sp, t) => CS.splits[sp].table.find((x) => x.threshold === t), T = CS.thresholds.includes(0.8) ? 0.8 : CS.thresholds[0];
     const f = CS.splits.test_final, nz = CS.splits.test_noisy, f8 = at("test_final", T), n8 = at("test_noisy", T), k = CS.seeds.length;
     $("casc-lead").replaceChildren(el("b", "", "Sluice answers first and hands over only what it is unsure about. "),
@@ -807,11 +988,9 @@ function renderFollowup(runs, S) {
     CS.thresholds.forEach((t, i) => line(`below ${t}`, sets.map(([sp]) => { const x = CS.splits[sp].table[i]; return [pct(x.exact), `${p0(x.sent)} handed over`]; })));
     line("always: the LLM alone", sets.map(([sp]) => [pct(CS.splits[sp].llm_mean)]));
     const ms = d && CS.speed ? d.sluice_cpu_ms + f8.sent * CS.speed.single_request_ms_adapter_merged : null;
-    $("casc-note").textContent = `${CS.n_eval} incidents per test set, the same ones as on the tab before; the LLM's figures are the mean of ${k} training runs. The thresholds were fixed in advance and nothing was tuned on these sets. ` +
+    $("casc-note").textContent = `${CS.n_eval} incidents per test set, the same ones as in the comparison above; the LLM's figures are the mean of ${k} training runs. The thresholds were fixed in advance and nothing was tuned on these sets. ` +
       `This is worked out from each model's stored answers to the same incidents: the two were not run together as one service, and the hosted API does not call an LLM. ` +
       (ms ? `From the two measured times, handing over ${p0(f8.sent)} of single requests would average about ${n(Math.round(ms / 10) * 10)} ms an incident, against ${n(Math.round(CS.speed.single_request_ms_adapter_merged / 10) * 10)} ms for the LLM alone; that is an estimate, not a measurement.` : "");
-    const fc = $("f-casc");
-    if (fc) { fc.hidden = false; fc.replaceChildren("Used together, Sluice first and the LLM for low-confidence answers: ", el("b", "", pct(n8.exact)), ` on noisy input with ${p0(n8.sent)} handed over, `, el("b", "", pct(f8.exact)), ` on held-out phrasing with ${p0(f8.sent)} handed over (`, link("Results, Using both", "#/results/cascade"), ")"); }
   }
 }
 
@@ -828,10 +1007,11 @@ function renderIteration(S, M) {
   for (const [h, t] of paras) { const p = el("p"); p.append(el("b", "", h), t); host.append(p); }
 }
 
-const FIG_GROUPS = ["accuracy", "training", "finetune", "confidence", "llm", "cascade", "real"];
+// figure container (figs-<name>) -> the story it sits in
+const FIG_HOSTS = { accuracy: "accuracy", training: "accuracy", rank: "audio", budget: "audio", forget: "audio", conf: "llm", gate: "real", llm: "llm", cascade: "llm", real: "real" };
 function renderFigures(S, M, runs, tlog) {
   st.figArgs = [S, M, runs, tlog];
-  const H = Object.fromEntries(FIG_GROUPS.map((g) => [g, $("figs-" + g)]));
+  const H = Object.fromEntries(Object.keys(FIG_HOSTS).map((g) => [g, $("figs-" + g)]));
   for (const h of Object.values(H)) h.replaceChildren();
   let n = 0;
   const present = (ids) => ids.filter((id) => M[id]);
@@ -877,7 +1057,7 @@ function renderFigures(S, M, runs, tlog) {
       const series = [{ name: "Adapters on attention and feed-forward", short: "attn+FF", color: C.s1, points: pick("attn_ff") }, { name: "Adapters on attention query and value only", short: "q,v", color: C.s2, points: pick("attn_qv") }];
       const full = lr.find((r) => r.run_id === "full-ft"), fm = sd("full-ft", "audio"), fullY = full ? (fm ? fm.mean : a(full, "audio_test_id")) : null;
       const allp = series.flatMap((s) => s.points), rng = (p) => (p.lo != null ? `${pct(p.lo)} to ${pct(p.hi)} (${p.k})` : "one run");
-      figure(H.finetune, { num: ++n, title: "New-subsystem accuracy against adapter size", caption: `Audio test set, exact match, ranks 1 to 16. Points with a bar are the mean and range of three seeds. Dashed line: fine-tuning all ${full ? full.config.total_params.toLocaleString("en-US") : ""} weights` + (fm ? ` (mean of ${S.seeds["full-ft"].n} seeds, ${pct(fm.min)} to ${pct(fm.max)}).` : "."), legend: [...series, { name: "Full fine-tuning", color: "#51605A", dash: true }],
+      figure(H.rank, { num: ++n, title: "New-subsystem accuracy against adapter size", caption: `Audio test set, exact match, ranks 1 to 16. Points with a bar are the mean and range of three seeds. Dashed line: fine-tuning all ${full ? full.config.total_params.toLocaleString("en-US") : ""} weights` + (fm ? ` (mean of ${S.seeds["full-ft"].n} seeds, ${pct(fm.min)} to ${pct(fm.max)}).` : "."), legend: [...series, { name: "Full fine-tuning", color: "#51605A", dash: true }],
         table: { head: ["Placement", "Rank", "Trainable parameters", "Audio", "Range (runs)", "Audio, held-out phrasing"], rows: series.flatMap((s) => s.points.map((p) => [s.name, p.r, p.x.toLocaleString("en-US"), pct(p.y), rng(p), pct(p.ood)])).concat(full ? [["Full fine-tuning", "", full.config.trainable_params.toLocaleString("en-US"), pct(fullY), fm ? `${pct(fm.min)} to ${pct(fm.max)} (${S.seeds["full-ft"].n})` : "one run", pct(sd("full-ft", "audio_ood")?.mean ?? a(full, "audio_test_ood"))]] : []) },
         draw: (ctx) => lines(ctx, { series, xLog: true, xLabel: "Trainable parameters (log scale)", xFmt: (v) => (v >= 1000 ? (v / 1000).toFixed(v < 10000 ? 1 : 0) + "k" : v),
           xTicks: [...new Set(allp.map((p) => p.x))].filter((_, i) => i % 2 === 0), refs: full ? [{ y: fullY, name: "full" }] : [],
@@ -888,7 +1068,7 @@ function renderFigures(S, M, runs, tlog) {
       const rs = lr.filter((r) => r.kind === "lora" && r.config.targets === "attn_ff" && r.config.r === 8 && r.config.replay && r.config.lr === 0.005).sort((x, y) => x.config.n_audio - y.config.n_audio);
       const series = [{ name: "Audio test set", short: "audio", color: C.s1, points: rs.map((r) => ({ x: r.config.n_audio, y: a(r, "audio_test_id") })) },
         { name: "Audio, held-out phrasing", short: "held-out", color: C.s2, points: rs.map((r) => ({ x: r.config.n_audio, y: a(r, "audio_test_ood") })) }];
-      figure(H.finetune, { num: ++n, title: "Labelled incidents needed to add a subsystem", caption: "Rank-8 adapter trained on 50 to 800 labelled audio incidents, each mixed with as many base incidents. One run per point.", legend: series,
+      figure(H.budget, { num: ++n, title: "Labelled incidents needed to add a subsystem", caption: "Rank-8 adapter trained on 50 to 800 labelled audio incidents, each mixed with as many base incidents. One run per point.", legend: series,
         table: { head: ["Labelled audio incidents", "Audio", "Audio, held-out phrasing"], rows: rs.map((r) => [r.config.n_audio, pct(a(r, "audio_test_id")), pct(a(r, "audio_test_ood"))]) },
         draw: (ctx) => lines(ctx, { series, xLog: true, xLabel: "Labelled audio incidents (log scale)" }) });
     }
@@ -896,7 +1076,7 @@ function renderFigures(S, M, runs, tlog) {
     {
       const ids = [["lora-ff-r8", "Adapter, with replay"], ["lora-ff-r8-noreplay", "Adapter, no replay"], ["full-ft", "Full fine-tune, with replay"], ["full-ft-noreplay", "Full fine-tune, no replay"]].filter(([id]) => lr.some((r) => r.run_id === id));
       const series = ids.map(([id, name], i) => ({ name, color: [C.s1, C.s2, C.s3, C.s4][i], values: [a(runs[id], "audio_test_id"), a(runs[id], "test_id")] }));
-      figure(H.finetune, { num: ++n, title: "Learning audio without forgetting the rest", caption: `Exact match after adaptation, on the new subsystem and on the original three (${pct(M.base.test_id.exact_match)} before). Replay mixes base incidents into the adaptation data.`, legend: series,
+      figure(H.forget, { num: ++n, title: "Learning audio without forgetting the rest", caption: `Exact match after adaptation, on the new subsystem and on the original three (${pct(M.base.test_id.exact_match)} before). Replay mixes base incidents into the adaptation data.`, legend: series,
         table: { head: ["Method", "Audio (new)", "Camera, codec, display (original)"], rows: series.map((s) => [s.name, pct(s.values[0]), pct(s.values[1])]) },
         draw: (ctx) => groupedBars(ctx, { groups: ["Audio (new)", "Original three subsystems"], series }) });
     }
@@ -905,7 +1085,7 @@ function renderFigures(S, M, runs, tlog) {
   if (S.risk_coverage) {
     const cols = { test_id: C.s1, test_final: C.s2, test_ood: C.s3, test_noisy: C.s4 };
     const series = SPLITS.filter(([sp]) => cols[sp]).map(([sp, name]) => ({ name, short: { test_id: "in-dist.", test_final: "final", test_ood: "dev A", test_noisy: "noisy" }[sp], color: cols[sp], points: S.risk_coverage[sp].map((p) => ({ x: p.coverage, y: p.accuracy, th: p.threshold })) }));
-    figure(H.confidence, { num: ++n, title: "Accuracy when low-confidence records are escalated", caption: "Records are ranked by the model's own confidence. Coverage is the share kept; accuracy is exact match among those. The rest would go to a larger model or a person.", legend: series,
+    figure(H.conf, { num: ++n, title: "Accuracy when low-confidence records are escalated", caption: "Records are ranked by the model's own confidence. Coverage is the share kept; accuracy is exact match among those. The rest would go to a larger model or a person.", legend: series,
       table: { head: ["Coverage", ...series.map((s) => s.name), "Confidence threshold (held-out, final)"], rows: series[0].points.map((p, i) => [pct(p.x, 0), ...series.map((s) => pct(s.points[i].y)), series[1].points[i].th.toFixed(3)]) },
       draw: (ctx) => lines(ctx, { series, xLabel: "Coverage: share of incidents answered locally", xFmt: (v) => pct(v, 0), xTicks: [0.2, 0.4, 0.6, 0.8, 1], markers: false, yLo: Math.max(0, Math.floor(Math.min(...series.flatMap((s) => s.points.map((p) => p.y))) * 10) / 10), tipFmt: (x) => `keep the most confident ${pct(x, 0)}` }) });
   }
@@ -935,7 +1115,7 @@ function renderFigures(S, M, runs, tlog) {
   if (S.gate?.base?.held_out?.hist_incidents) {
     const G = S.gate.base, h = G.held_out, nb = h.hist_incidents.length;
     const rows = [{ name: "Incidents, held-out wording", color: C.s1, bins: h.hist_incidents }, { name: "Other components' warnings and errors", color: C.s3, bins: h.hist_unrelated }];
-    figure(H.confidence, { num: ++n, title: "Relevance scores: incidents against everything else", caption: `Share of ${h.n_incidents} held-out incident lines and ${h.n_unrelated} unrelated lines per score bin. Whole-log mode keeps a record when its line scores at least ${G.threshold.toFixed(2)}.`, height: 300, legend: rows,
+    figure(H.gate, { num: ++n, title: "Relevance scores: incidents against everything else", caption: `Share of ${h.n_incidents} held-out incident lines and ${h.n_unrelated} unrelated lines per score bin. Whole-log mode keeps a record when its line scores at least ${G.threshold.toFixed(2)}.`, height: 300, legend: rows,
       table: { head: ["Score", rows[0].name, rows[1].name], rows: h.hist_incidents.map((v, i) => [`${(i / nb).toFixed(2)} to ${((i + 1) / nb).toFixed(2)}`, pct(v), pct(h.hist_unrelated[i])]) },
       draw: (ctx) => histPair(ctx, { rows, threshold: G.threshold, xLabel: "Relevance score from the probe" }) });
   }
@@ -962,57 +1142,6 @@ function renderFigures(S, M, runs, tlog) {
   }
 }
 
-const cssv = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-function blockDiagram() {
-  const W = 564, H = 346, NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
-  const INK = cssv("--ink"), INK2 = cssv("--ink-2"), SURF = cssv("--surface-2"), soft = { gate: cssv("--copy-bg"), schema: cssv("--accent-soft"), probe: cssv("--probe-soft") };
-  $("blockdiagram").replaceChildren();
-  s.setAttribute("viewBox", `0 0 ${W} ${H}`); s.setAttribute("role", "img");
-  s.setAttribute("aria-label", "Block diagram. Raw log, tokenizer, three encoder layers, memory. Two decoder layers read the memory and feed a vocabulary softmax and a copy attention, mixed by a gate. A schema state machine filters the result into a record. A relevance probe reads the same memory and adds a score to the record. Records go to SQLite and to the REST, MCP, LangChain, command-line and browser front ends. LoRA adapters attach to the encoder and decoder projections.");
-  const mk = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt) e.textContent = txt; s.append(e); return e; };
-  const head = mk("marker", { id: "ah", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" });
-  head.append(document.createElementNS(NS, "path")); head.firstChild.setAttribute("d", "M0,0L8,4L0,8z"); head.firstChild.setAttribute("fill", INK2);
-  const F = T.font;
-  const box = (x, y, w, h, title, sub, fill = SURF, dash) => {
-    mk("rect", { x, y, width: w, height: h, rx: 5, fill, stroke: INK2, "stroke-width": 1.1, ...(dash ? { "stroke-dasharray": "5 3" } : {}) });
-    mk("text", { x: x + w / 2, y: y + (sub ? h / 2 - 3 : h / 2 + 4), "text-anchor": "middle", "font-size": 12, "font-weight": 620, "font-family": F, fill: INK }, title);
-    if (sub) mk("text", { x: x + w / 2, y: y + h / 2 + 12, "text-anchor": "middle", "font-size": 9.6, "font-family": F, fill: INK2 }, sub);
-  };
-  const arrow = (d, dash) => mk("path", { d, stroke: INK2, "stroke-width": 1.2, fill: "none", "marker-end": "url(#ah)", ...(dash ? { "stroke-dasharray": "5 3" } : {}) });
-  // row 1: reading the input
-  box(8, 12, 96, 46, "Raw log", "a line, or a few");
-  box(128, 12, 132, 46, "Tokenizer", "BPE, space bit, <ts>");
-  box(284, 12, 132, 46, "Encoder ×3", "self-attention, FFN");
-  box(440, 12, 116, 46, "Memory", "one vector per token");
-  arrow("M104,35H127"); arrow("M260,35H283"); arrow("M416,35H439");
-  // adapters sit between the two stacks they modify
-  box(284, 72, 132, 28, "LoRA adapter", null, "none", true);
-  arrow("M350,72V59", true); arrow("M312,100V129", true);
-  // row 2: writing the output, and the second reader of the memory
-  box(284, 130, 132, 46, "Decoder ×2", "self, cross, FFN");
-  arrow("M468,58V114H384V129");
-  box(440, 130, 116, 46, "Relevance probe", "mean + max, linear", soft.probe);
-  arrow("M528,58V129");
-  box(128, 122, 132, 28, "Vocabulary softmax");
-  box(128, 156, 132, 28, "Copy attention");
-  mk("text", { x: 194, y: 198, "text-anchor": "middle", "font-size": 10, "font-family": F, fill: cssv("--copy") }, "points at input positions");
-  arrow("M284,144L261,137"); arrow("M284,162L261,169");
-  box(8, 130, 96, 46, "Gate", "mixes the two", soft.gate);
-  arrow("M128,137L105,146"); arrow("M128,169L105,160");
-  // row 3: constraint and record
-  box(8, 226, 252, 46, "Schema state machine", "allowed tokens: enum trie, input spans, key order", soft.schema);
-  arrow("M56,176V225");
-  box(284, 226, 132, 46, "Record", "fields, confidence, relevance");
-  arrow("M260,249H283");
-  arrow("M498,176V200H384V225");
-  box(440, 226, 116, 46, "Databases", "evaluation, live");
-  arrow("M416,249H439");
-  // row 4: consumers
-  box(128, 302, 428, 34, "REST API, MCP server, LangChain tool, command line, this site");
-  arrow("M350,272V301");
-  $("blockdiagram").append(s);
-}
-
 // ------------------------------------------------------------------ static content
 const REFS = [
   ["Transformer encoder-decoder", "Vaswani et al., NeurIPS 2017", "https://arxiv.org/abs/1706.03762", "The architecture, written out by hand with pre-layer-norm blocks so the JavaScript port can mirror it."],
@@ -1020,22 +1149,22 @@ const REFS = [
   ["Subword tokenization (BPE)", "Sennrich, Haddow and Birch, ACL 2016", "https://arxiv.org/abs/1508.07909", "Merges learned inside letter and digit runs only, with whitespace moved to a feature bit so copies are exact."],
   ["Guided generation with a state machine", "Willard and Louf, 2023", "https://arxiv.org/abs/2307.09702", "Decoding masked by a finite-state view of the schema; here extended with a rule that general JSON-schema masks lack: a value must be a span of the input."],
   ["Grammar-constrained decoding for extraction", "Geng, Josifoski, Peyrard and West, EMNLP 2023", "https://arxiv.org/abs/2305.13971", "Input-dependent grammars: the allowed outputs depend on the text being read."],
-  ["LoRA", "Hu et al., ICLR 2022", "https://arxiv.org/abs/2106.09685", "Low-rank updates beside frozen weights; the sweep over rank and placement is under Results, Fine-tuning."],
+  ["LoRA", "Hu et al., ICLR 2022", "https://arxiv.org/abs/2106.09685", "Low-rank updates beside frozen weights; the sweep over rank and placement is under Results, Adding audio."],
   ["Log parsing with LLMs", "Jiang et al. (LILAC), FSE 2024", "https://arxiv.org/abs/2310.01796", "Motivates the split of labour: LLM quality with a cache to keep cost down. Sluice is the cheap path; the LLM is the fallback."],
   ["In-context log parsing", "Xu et al. (DivLog), ICSE 2024", "https://arxiv.org/abs/2307.09950", "The prompt-only alternative: no training, but every line costs an LLM call."],
   ["Log benchmark practice", "Zhu et al. (Loghub), ISSRE 2023", "https://arxiv.org/abs/2008.06448", "Model for how the test sets are organised; its logs have no multimedia incidents with labelled fields, hence the synthetic corpus."],
   ["LLM cascades", "Chen, Zaharia and Zou (FrugalGPT), 2023", "https://arxiv.org/abs/2305.05176", "Answer with the small model when confident, escalate otherwise; the threshold comes from Figure 7."],
   ["Linear probes on frozen features", "Alain and Bengio, 2016", "https://arxiv.org/abs/1610.01644", "The relevance gate: one linear layer on the pooled encoder states, fitted without touching the model."],
-  ["Out-of-distribution baseline", "Hendrycks and Gimpel, ICLR 2017", "https://arxiv.org/abs/1610.02136", "Thresholding the model's own confidence is the baseline the gate is compared against, by area under the ROC curve (Results, Confidence and whole logs)."],
+  ["Out-of-distribution baseline", "Hendrycks and Gimpel, ICLR 2017", "https://arxiv.org/abs/1610.02136", "Thresholding the model's own confidence is the baseline the gate is compared against, by area under the ROC curve (Results, Real phone logs)."],
   ["Structure generation for extraction", "Lu et al. (UIE), ACL 2022", "https://arxiv.org/abs/2203.12277", "Extraction as text-to-structure generation rather than tagging, which lets one decoder emit enum and copied fields."],
 ];
 const LIMITS = [
-  ["The training data is generated, not real", "Training data is synthetic, and it shows on real logs. On a real phone log of over 1.5 million lines the first relevance gate wrongly kept about one unrelated error line in sixty. Refitting it with real lines brought that to about one in a hundred, nearly all of them from a component it had no examples of. Of the real failure messages from that log's multimedia components only six are of a kind Sluice has an event for, and whole-log mode found none of them (Results, On real logs). The event list would have to come from real logs, with a few hundred labelled real incidents to train on."],
-  ["No pretrained language knowledge", "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches about half of those on the final held-out set, not all. A small pretrained LLM fine-tuned on the same data gets most of them right: it is 20 to 43 points more accurate on the held-out sets (Results, Against an LLM), and handing it the low-confidence answers recovers part of that gap (Results, Using both)."],
+  ["The training data is generated, not real", "Training data is synthetic, and it shows on real logs. On a real phone log of over 1.5 million lines the first relevance gate wrongly kept about one unrelated error line in sixty. Refitting it with real lines brought that to about one in a hundred, nearly all of them from a component it had no examples of. Of the real failure messages from that log's multimedia components only six are of a kind Sluice has an event for, and whole-log mode found none of them (Results, Real phone logs). The event list would have to come from real logs, with a few hundred labelled real incidents to train on."],
+  ["No pretrained language knowledge", "The model has no pretrained language knowledge. It recognises wording whose pieces it has seen and misreads paraphrases that share no vocabulary with training (Figure 8). Confidence catches about half of those on the final held-out set, not all. A small pretrained LLM fine-tuned on the same data gets most of them right: it is 20 to 43 points more accurate on the held-out sets and handing it the low-confidence answers recovers part of that gap (Results, Against an LLM)."],
   ["One incident at a time, short inputs", "One incident per input, ASCII text, 160 input tokens. Longer inputs are truncated, not rejected. Whole-log mode reads lines one at a time, so an incident whose evidence is spread over several lines is read without its context."],
   ["The relevance gate only knows the errors it was shown", "The relevance gate is a linear probe fitted on generated lines and about a thousand real unrelated lines from one phone's log. On held-out generated wording it lets through roughly one unrelated line in five and drops roughly one incident in seven. On the real log it still keeps about 3% of error lines from components it has no examples of, and it set aside every real failure of a known kind. Treat whole-log output as a shortlist."],
-  ["A valid record is not always a correct one", "Decoding is greedy. The constraint guarantees a well-formed record, not a correct one: a wrong event type is still a valid record."],
-  ["The LLM comparison is small", "The comparison with a pretrained language model (Results, Against an LLM) is one small model with no hyperparameter search, on 300 incidents per test set. It was fine-tuned once and then three more times with other seeds, and the runs differ by several points on the held-out sets. That model decodes without a schema constraint. The cascade is worked out from the two models' stored answers: they were not run together as one service, and the hosted API does not call an LLM."],
+  ["A valid record is not always a correct one", "Decoding is greedy. The constraint guarantees a well-formed record, not a correct one: a wrong event type is still a valid record. A copied value is a run of the input with spaces ignored. That is what reads “4096 x 2160” as 4096x2160; it also lets the model join two neighbouring pieces that do not belong together, as in sc398paon from “sc398pa on”. In the 900 answers on the final held-out set, 27 values are joined rightly and 16 wrongly."],
+  ["The LLM comparison is small", "The comparison with a pretrained language model is one small model with no hyperparameter search, on 300 incidents per test set. It was fine-tuned once and then three more times with other seeds, and the runs differ by several points on the held-out sets. That model decodes without a schema constraint. The cascade is worked out from the two models' stored answers: they were not run together as one service, and the hosted API does not call an LLM."],
   ["The real-log labels are one reading", "The labels for the real log's multimedia messages are one reading of each message, a first pass made with an AI assistant and not checked by a domain expert, on one log from one phone. The counts built on them, how many messages are failures and how many are of a known kind, are estimates."],
   ["Most experiments were run once", "The base model was trained once. Adapters at ranks 4, 8 and 16 and full fine-tuning were repeated with three seeds (Figure 4); every other sweep point is a single run, and differences of a point or two between neighbouring settings are within noise."],
   ["The intervals cover test sampling only", "The intervals in the accuracy table cover the sampling of test incidents only. They say nothing about how a retrained model would differ."],
@@ -1127,11 +1256,12 @@ function renderStatic() {
     $("limlist").append(d);
   }
   const rv = $("revtbl").tBodies[0];
-  for (const [r, c] of [["E (this site)", "The relevance gate refitted with real lines from a phone log, and its false alarms measured before and after on later lines of the same log. That log's own multimedia messages labelled by reading and whole-log mode scored on them: it finds none of the real failures of a known kind. The LLM fine-tuned three more times, and a cascade of the two models worked out from their answers. New start page, tour and plain-word explanations. Sluice's extraction model and its test scores are unchanged; the whole-log figures moved slightly with the new gate."],
+  for (const [r, c] of [["F (this site)", "The site rearranged for a live demonstration: results as stories with one chart each, a diagram of the model that can be clicked through, guided examples with the copied values linked to their fields, and questions for the database. No model, data or measurement changed. Three statements were corrected: the relevance gate reads the encoder's output and decides whether a record is reported, it does not stop the extractor; whole-log mode examines only lines at warning level or worse; and a copied value is a run of the input with spaces ignored, so pieces can be joined across a space."],
+    ["E", "The relevance gate refitted with real lines from a phone log, and its false alarms measured before and after on later lines of the same log. That log's own multimedia messages labelled by reading and whole-log mode scored on them: it finds none of the real failures of a known kind. The LLM fine-tuned three more times, and a cascade of the two models worked out from their answers. New start page, tour and plain-word explanations. Sluice's extraction model and its test scores are unchanged; the whole-log figures moved slightly with the new gate."],
     ["D", "Whole-log mode run on a real Android log from the Loghub collection, where it raises false alarms. A pretrained language model, prompted and then fine-tuned with LoRA, measured on the same incidents: fine-tuned, it is more accurate than Sluice on held-out phrasing. Sluice's own model and scores unchanged."],
     ["C", "The site became the front end of the API: extraction, log mining and SQL run on the server when it is up, with the in-tab model as the fallback and for the token view. A live database (PostgreSQL in the hosted set-up) logs requests and stores records people confirm or fix. New layout in tabs with light and dark themes. Model and scores unchanged."],
     ["B", "Whole-log mode with a relevance gate. Copy-head ablation run. Three seeds for the main fine-tuning settings, bootstrap intervals and a paired test against the baseline. The API now runs on a NumPy runtime with the same int8 weights as this page. The base model and its test scores are unchanged from revision A."],
-    ["A", "Third training iteration: sampled component and device names. Final held-out set added and scored once."], ["Pre-release 2", "Fragment-composed training data, variable context length, token dropout. Kept in the runs table as base-iter2."], ["Pre-release 1", "Template-only training data. Kept in the runs table as base-iter1; the story is under Results, Training and ablation."]]) {
+    ["A", "Third training iteration: sampled component and device names. Final held-out set added and scored once."], ["Pre-release 2", "Fragment-composed training data, variable context length, token dropout. Kept in the runs table as base-iter2."], ["Pre-release 1", "Template-only training data. Kept in the runs table as base-iter1; the story is under Results, Accuracy."]]) {
     const tr = rv.insertRow(); tr.insertCell().textContent = r; tr.insertCell().textContent = c;
   }
   const tabs = $("tabs");
@@ -1144,17 +1274,41 @@ function renderStatic() {
   $("tabcode").textContent = CODE.REST();
   // header and footer links from config.js
   const link = (txt, href) => { const a = el("a", "", txt); a.href = href; a.rel = "noopener"; return a; };
-  if (CFG.repo) { const g = link("GitHub", CFG.repo); g.className = "src"; $("mast-links").append(g); $("foot-links").append(link("Source", CFG.repo), " ", link("How it was built", CFG.repo.replace(/\/+$/, "") + "/blob/main/docs/DESIGN.md")); }
+  if (CFG.repo) { const g = link("GitHub", CFG.repo); g.className = "src"; $("mast-links").append(g); $("foot-links").append(link("Source", CFG.repo), link("How it was built", CFG.repo.replace(/\/+$/, "") + "/blob/main/docs/DESIGN.md")); }
   if (CFG.author) $("foot-by").textContent = `Sluice, designed and built by ${CFG.author}.`;
-  blockDiagram();
+  $("lim-lead").textContent = `What Sluice cannot do: ${LIMITS.length} limits, each with its numbers. Open one.`;
+  renderDiagram({ names: Object.fromEntries(Object.entries(INFO).map(([k, v]) => [k, v[0]])) });
 }
 
 // ------------------------------------------------------------------ evaluation database (sql.js)
+// Questions a visitor can ask with one click.  Each has its SQL, a chart of the answer where one helps, and a sentence that
+// is written from the rows the query returns, so the reading can never drift from the data.
+const SPLIT_NAME = { test_id: "familiar wording", test_final: "new wording (final)", test_fresh: "new wording (dev B)", test_ood: "new wording (dev A)", test_noisy: "noisy input" };
+const sname = (s) => SPLIT_NAME[s] || s;
+const ASK = [
+  { q: "Familiar wording against new wording", hint: "the same model on five test sets",
+    sql: "SELECT split, n, exact_match\nFROM run_split_metrics\nWHERE run_id = 'base' AND split LIKE 'test%'\nORDER BY exact_match DESC;",
+    chart: { title: "Records with every field right, by test set", rows: (r) => r.map((x) => ({ label: sname(x[0]), sub: x[0], value: x[2] })) },
+    say: (r) => { const f = r.find((x) => x[0] === "test_final"); return `Sluice gets ${pct(r[0][2])} of records fully right on ${sname(r[0][0])}` + (f ? ` and ${pct(f[2])} on the final set of wording it had never seen.` : "."); } },
+  { q: "Sluice against the baseline", hint: "paired on every test set",
+    sql: "SELECT split,\n       MAX(CASE WHEN run_id = 'base' THEN exact_match END) AS sluice,\n       MAX(CASE WHEN run_id = 'baseline' THEN exact_match END) AS baseline\nFROM run_split_metrics\nWHERE split LIKE 'test%'\nGROUP BY split ORDER BY sluice DESC;",
+    chart: { title: "Records with every field right: Sluice (green) and the rule-based baseline (blue)", rows: (r) => r.flatMap((x) => [{ label: sname(x[0]), sub: "Sluice", value: x[1] }, { label: "", sub: "baseline", value: x[2], color: "var(--s2)" }]) },
+    say: (r) => { const ahead = r.filter((x) => x[1] > x[2]).length, f = r.find((x) => x[0] === "test_final"); return `Sluice is ahead of the rule-based baseline on ${ahead} of the ${r.length} test sets` + (f ? `. On the final held-out set it is ${pct(f[1])} against ${pct(f[2])}.` : "."); } },
+  { q: "Which fields are most often wrong?", hint: "field by field, on new wording",
+    sql: "SELECT field, tp, fp, fn, precision, recall, f1\nFROM field_f1\nWHERE run_id = 'base' AND split = 'test_final'\nORDER BY f1;",
+    chart: { title: "Score per field on the final held-out set (F1; higher is better)", rows: (r) => r.map((x) => ({ label: FIELD_NAMES[x[0]] || x[0], sub: x[0], value: x[6] })) },
+    say: (r) => `${FIELD_NAMES[r[0][0]] || r[0][0]} is the weakest field at ${pct(r[0][6])}, and ${(FIELD_NAMES[r[r.length - 1][0]] || r[r.length - 1][0]).toLowerCase()} the strongest at ${pct(r[r.length - 1][6])}.` },
+  { q: "Which incident types are most common?", hint: "and how often each is read right",
+    sql: "SELECT s.event, COUNT(*) AS incidents, ROUND(AVG(p.exact), 3) AS exact_match\nFROM predictions p JOIN samples s ON s.id = p.sample_id\nWHERE p.run_id = 'base' AND s.split = 'test_final'\nGROUP BY s.event ORDER BY incidents DESC, s.event LIMIT 12;",
+    chart: { title: "Incidents per type in the final held-out set, twelve most common", fmt: (v) => String(v), rows: (r) => r.map((x) => ({ label: x[0], sub: `${pct(x[2], 0)} read fully right`, value: x[1] })) },
+    say: (r) => { const worst = r.reduce((a, b) => (b[2] < a[2] ? b : a)); return `The most common type is ${r[0][0]}, with ${r[0][1]} incidents. The data is generated, so the types are close to balanced; of these twelve, ${worst[0]} is read right least often (${pct(worst[2], 0)}).`; } },
+  { q: "Show me wrong predictions", hint: "the ones it was most sure about",
+    sql: "SELECT ROUND(p.conf, 3) AS conf, s.split, s.text, s.label, p.pred\nFROM predictions p JOIN samples s ON s.id = p.sample_id\nWHERE p.run_id = 'base' AND p.exact = 0 AND s.split LIKE 'test%'\nORDER BY p.conf DESC LIMIT 20;",
+    say: (r) => `The ${r.length} wrong answers the model was most sure about. The first has a confidence of ${Number(r[0][0]).toFixed(2)}: being sure is not the same as being right. Compare the label and pred columns.` },
+];
 const QUERIES = [
   ["Exact match by run and test set", "SELECT run_id, split, n, exact_match, valid_rate, hallucination_rate\nFROM run_split_metrics\nWHERE split LIKE 'test%'\nORDER BY split, exact_match DESC;"],
-  ["Field-level F1 on the final held-out set", "SELECT field, tp, fp, fn, precision, recall, f1\nFROM field_f1\nWHERE run_id = 'base' AND split = 'test_final'\nORDER BY f1;"],
   ["Hardest event types", "SELECT s.event, COUNT(*) AS n, ROUND(AVG(p.exact), 3) AS exact_match\nFROM predictions p JOIN samples s ON s.id = p.sample_id\nWHERE p.run_id = 'base' AND s.split = 'test_final'\nGROUP BY s.event ORDER BY exact_match LIMIT 12;"],
-  ["Confident but wrong", "SELECT ROUND(p.conf, 3) AS conf, s.split, s.text, s.label, p.pred\nFROM predictions p JOIN samples s ON s.id = p.sample_id\nWHERE p.run_id = 'base' AND p.exact = 0 AND s.split LIKE 'test%'\nORDER BY p.conf DESC LIMIT 20;"],
   ["What the constraint prevents", "SELECT s.split,\n       SUM(u.hallucinated) AS hallucinated_without,\n       SUM(1 - u.valid)    AS invalid_without,\n       SUM(c.hallucinated) AS hallucinated_with,\n       SUM(1 - c.valid)    AS invalid_with\nFROM predictions u\nJOIN predictions c ON c.sample_id = u.sample_id AND c.run_id = 'base'\nJOIN samples s ON s.id = u.sample_id\nWHERE u.run_id = 'base-unconstrained'\nGROUP BY s.split;"],
   ["Fine-tuning sweep", "SELECT run_id,\n       json_extract(config, '$.targets') AS targets,\n       json_extract(config, '$.r') AS rank,\n       json_extract(config, '$.lr') AS lr,\n       json_extract(config, '$.n_audio') AS n_audio,\n       json_extract(config, '$.trainable_params') AS trainable,\n       json_extract(metrics, '$.audio_test_id.exact') AS audio,\n       json_extract(metrics, '$.audio_test_ood.exact') AS audio_held_out,\n       json_extract(metrics, '$.test_id.exact') AS original\nFROM runs WHERE kind IN ('lora', 'full_ft')\nORDER BY trainable, run_id;"],
   ["Copy head, with and without", "SELECT split,\n       MAX(CASE WHEN run_id = 'base' THEN exact_match END) AS copy_head,\n       MAX(CASE WHEN run_id = 'nocopy' THEN exact_match END) AS no_copy_head,\n       MAX(CASE WHEN run_id = 'base-unconstrained' THEN hallucination_rate END) AS invented_copy_head_unconstrained,\n       MAX(CASE WHEN run_id = 'nocopy-unconstrained' THEN hallucination_rate END) AS invented_no_copy_unconstrained\nFROM run_split_metrics WHERE split LIKE 'test%' GROUP BY split;"],
@@ -1196,8 +1350,10 @@ async function openDb() {
   return db;
 }
 
-async function runSql(sql) {
-  const out = $("dbout"), say = (t) => ($("dbstatus").textContent = t);
+// ask: the prepared question this SQL belongs to, or null for SQL the visitor wrote
+async function runSql(sql, ask = null) {
+  const out = $("dbout"), say = (t) => ($("dbstatus").textContent = t), ans = $("answer");
+  st.ask = ask ? { sql, ask } : null;
   try {
     if (!/^\s*(select|with)\b/i.test(sql)) throw new Error("Only SELECT statements run here.");
     const remote = st.apiUp && $("db-where").value === "server", t0 = performance.now();
@@ -1205,33 +1361,49 @@ async function runSql(sql) {
     if (remote) { say("Asking the API server…"); const r = await post("/sql", { sql: sql.trim().replace(/;\s*$/, "") }); columns = r.columns; values = r.rows; }
     else { const db = await openDb(), res = db.exec(sql); if (res.length) ({ columns, values } = res[res.length - 1]); }
     out.replaceChildren();
+    ans.hidden = true;
     if (!columns || !values.length) { say("Query ran; it returned no rows."); return; }
+    if (ask) {
+      ans.hidden = false;
+      $("ans-say").textContent = ask.say(values, columns);
+      $("ans-chartbox").hidden = !ask.chart;
+      if (ask.chart) { const rows = ask.chart.rows(values); $("ans-chart-t").textContent = ask.chart.title; hbars($("ans-chart"), rows, { max: ask.chart.fmt ? Math.max(...rows.map((r) => r.value)) : 1, fmt: ask.chart.fmt || ((v) => pct(v)) }); }
+    }
     const t = el("table"), hr = t.createTHead().insertRow();
     for (const c of columns) hr.append(el("th", "", c));
     const tb = t.createTBody();
     for (const r of values.slice(0, 200)) { const tr = tb.insertRow(); for (const v of r) tr.insertCell().textContent = v === null ? "" : String(v); }
     out.append(t);
-    say(`${values.length} row${values.length === 1 ? "" : "s"}${values.length > 200 ? ", first 200 shown" : ""} in ${(performance.now() - t0).toFixed(0)} ms` + (remote ? ", from the full database on the API server (the server returns at most 200 rows)." : "."));
+    say(`${values.length} row${values.length === 1 ? "" : "s"}${values.length > 200 ? ", first 200 shown" : ""} in ${(performance.now() - t0).toFixed(0)} ms` + (remote ? ", from the full database on the API server (the server returns at most 200 rows)." : ", from the copy of the database in this tab."));
   } catch (e) {
-    out.replaceChildren();
+    out.replaceChildren(); ans.hidden = true;
     say(`Query failed: ${e.message}`);
   }
 }
+// Run what is in the SQL box; it still counts as the prepared question if the visitor has not changed it.
+const runBox = () => { const sql = $("sql").value; return runSql(sql, st.ask && st.ask.sql.trim() === sql.trim() ? st.ask.ask : null); };
 
 function setupDb() {
-  const host = $("queries");
-  QUERIES.forEach(([name, sql], i) => {
-    const b = el("button", "", name);
+  const host = $("queries"), more = $("more-queries"), press = (b) => document.querySelectorAll("#queries button, #more-queries button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  ASK.forEach((a, i) => {
+    const b = el("button");
     b.type = "button"; b.setAttribute("aria-pressed", String(i === 0));
-    b.addEventListener("click", () => { host.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); $("sql").value = sql; runSql(sql); });
+    b.append(el("b", "", a.q), el("span", "", a.hint));
+    b.addEventListener("click", () => { press(b); $("sql").value = a.sql; runSql(a.sql, a); });
     host.append(b);
   });
-  if (!$("sql").value) $("sql").value = QUERIES[0][1];
-  $("runsql").addEventListener("click", () => runSql($("sql").value));
-  $("sql").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") runSql($("sql").value); });
+  for (const [name, sql] of QUERIES) {
+    const b = el("button", "", name);
+    b.type = "button"; b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", () => { press(b); $("sql").value = sql; $("sqlbox").open = true; runSql(sql); });
+    more.append(b);
+  }
+  $("sql").value = ASK[0].sql; st.ask = { sql: ASK[0].sql, ask: ASK[0] };
+  $("runsql").addEventListener("click", runBox);
+  $("sql").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") runBox(); });
 }
-// The first query runs when the Data tab is first opened.
-function firstQuery() { if (!st.dbRan) { st.dbRan = true; runSql($("sql").value); } }
+// The first question is asked when the Data tab is first opened.
+function firstQuery() { if (!st.dbRan) { st.dbRan = true; runBox(); } }
 
 // ------------------------------------------------------------------ the backend: status, and what it switches on
 function apiState(s, label, note) {
@@ -1241,7 +1413,43 @@ function apiState(s, label, note) {
   const sel = $("run-where");
   sel.disabled = s !== "up";
   if (s !== "up") sel.value = "browser";
+  $("api-run").disabled = s !== "up";
   privacyNote();
+  renderApiExample();
+}
+
+// The API page's one example: the request for whatever is in the Try it box, and the answer.  Until the button is pressed
+// the answer shown is the one the same model gives in this tab, laid out as the API lays it out, and labelled as such.
+function renderApiExample() {
+  const L = st.last;
+  if (!L || !$("api-req")) return;
+  const body = { text: L.text, adapter: L.adapter, constrained: L.constrained }, base = API || "http://localhost:7860";
+  $("api-req").textContent = `POST ${base}/extract\ncontent-type: application/json\n\n${JSON.stringify(body, null, 1)}`;
+  if (st.apiAnswer && st.apiAnswer.text === L.text && st.apiAnswer.adapter === L.adapter && st.apiAnswer.constrained === L.constrained) return;
+  st.apiAnswer = null;
+  const r = L.res, round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, +v.toFixed(3)]));
+  $("api-res-t").textContent = "as computed by the same model in this tab";
+  $("api-out").textContent = compactJson({ record: r.record, confidence: +r.conf.toFixed(3), relevance: r.relevance == null ? null : +r.relevance.toFixed(3), field_confidence: round(r.fieldConf), problems: r.problems, latency_ms: +r.ms.total.toFixed(1) });
+  $("api-run-note").textContent = st.apiUp ? "Press the button to get the real answer from the server." : API ? "The API is not answering yet, so the button is off. The response shown comes from the same model in this tab." : "This copy of the site has no API configured. The response shown comes from the same model in this tab.";
+}
+
+// One top-level key per line, so the whole answer fits on screen.
+const inlineJson = (v) => (Array.isArray(v) ? `[${v.map(inlineJson).join(", ")}]` : v && typeof v === "object" ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${inlineJson(x)}`).join(", ")}}` : JSON.stringify(v));
+const compactJson = (o) => "{\n" + Object.entries(o).map(([k, v]) => `  ${JSON.stringify(k)}: ${inlineJson(v)}`).join(",\n") + "\n}";
+
+async function sendToApi() {
+  const L = st.last;
+  if (!L || !st.apiUp) return;
+  const out = $("api-out"), body = { text: L.text, adapter: L.adapter, constrained: L.constrained };
+  $("api-res-t").textContent = "waiting for the API";
+  try {
+    const t0 = performance.now(), r = await post("/extract", body), ms = performance.now() - t0, same = JSON.stringify(r.record) === JSON.stringify(L.res.record);
+    st.apiAnswer = body;
+    out.textContent = compactJson(r);
+    $("api-res-t").textContent = `from the API server, ${ms.toFixed(0)} ms round trip`;
+    $("api-run-note").textContent = `${r.latency_ms} ms of that was the model. ` + (same ? "The record is the same as the one computed in this tab." : `It differs from this tab's record: ${JSON.stringify(L.res.record)}`);
+    st.liveAt = 0;
+  } catch (e) { $("api-res-t").textContent = "the call failed"; $("api-run-note").textContent = `The API call failed: ${e.message}`; }
 }
 
 async function setupApi() {
@@ -1263,24 +1471,15 @@ async function setupApi() {
     (ldb ? `. Live database: ${ldb.kind === "postgresql" ? "PostgreSQL" : "SQLite on the instance's own disk"}.` : "."));
   // Switch to the server only if the visitor has not typed text of their own while it was waking: nothing they
   // entered under "this tab only" is sent without them choosing the server themselves.
-  const untouched = !$("log").value.trim() || st.examples.some((e) => e.text === $("log").value);
+  const untouched = isExampleText($("log").value);
   if (untouched) $("run-where").value = "server";
   privacyNote();
-  $("api-acts").hidden = false; $("api-docs").href = API + "/docs";
+  $("api-docs").hidden = false; $("api-docs").href = API + "/docs";
   $("db-where").hidden = false; $("db-where").value = "server";
-  $("api-run").addEventListener("click", async () => {
-    if (!st.last) return;
-    const out = $("api-out"), body = { text: st.last.text, adapter: st.last.adapter, constrained: st.last.constrained };
-    out.hidden = false; out.textContent = "Waiting for the API…";
-    try {
-      const t0 = performance.now(), r = await post("/extract", body), same = JSON.stringify(r.record) === JSON.stringify(st.last.res.record);
-      out.textContent = `POST ${API}/extract\n${JSON.stringify(body)}\n\n${JSON.stringify(r, null, 1)}\n\n${r.latency_ms} ms of model time on the server, ${(performance.now() - t0).toFixed(0)} ms round trip. ` +
-        (same ? "Same record as the model in this tab." : `Differs from this tab's record: ${JSON.stringify(st.last.res.record)}`);
-      st.liveAt = 0;
-    } catch (e) { out.textContent = `The API call failed: ${e.message}`; }
-  });
+  $("api-run").disabled = false;
+  renderApiExample();
   if (st.last && untouched && !$("pane-one").hidden) run();   // the example on screen now goes through the server
-  if (st.route?.view === "data") { if (st.route.sub === "live") loadLive(); else if (st.dbRan) runSql($("sql").value); }
+  if (st.route?.view === "data") { if (st.route.sub === "live") loadLive(); else if (st.dbRan) runBox(); }
 }
 
 // ------------------------------------------------------------------ live database view
@@ -1328,16 +1527,21 @@ async function loadLive(force = false) {
 
 // ------------------------------------------------------------------ tabs, theme, figure links
 const FIELD_NAMES = { sub: "Subsystem", sev: "Severity", comp: "Component", evt: "Event", code: "Error code", dev: "Device", codec: "Codec", res: "Resolution", fps: "Frame rate", ms: "Duration, ms", n: "Count" };
-const VIEWS = { home: [], try: [], results: ["accuracy", "training", "finetune", "confidence", "llm", "cascade", "real", "size"], how: ["architecture", "fields"], data: ["evaluation", "live"], api: [], about: ["overview", "prior", "limits", "glossary"] };
-const LEGACY = { board: "try", features: "about", fields: "how/fields", specs: "results", figures: "results", detail: "how", database: "data", integration: "api", prior: "about/prior", limits: "about/limits" };
+const VIEWS = { home: [], try: [], results: ["accuracy", "real", "llm", "size", "audio", "limits"], how: ["glossary", "references", "stack", "history"], data: ["evaluation", "live"], api: [] };
+// Results and How it works open on an overview; a sub-route there is one story, or one section to open and scroll to.
+const OVERVIEW = new Set(["results", "how"]);
+const STORY_NAMES = { accuracy: "Accuracy", real: "Real phone logs", llm: "Against an LLM", size: "Size and speed", audio: "Adding audio", limits: "Limits" };
+const LEGACY = { board: "try", features: "home", fields: "how", specs: "results/size", figures: "results", detail: "how", database: "data", integration: "api", prior: "how/references", limits: "results/limits",
+  about: "how", "about/overview": "home", "about/prior": "how/references", "about/limits": "results/limits", "about/glossary": "how/glossary", "how/architecture": "how", "how/fields": "how",
+  "results/training": "results/accuracy", "results/finetune": "results/audio", "results/confidence": "results/real", "results/cascade": "results/llm" };
 
 function route() {
   let h = location.hash.replace(/^#\/?/, "");
   if (LEGACY[h]) h = LEGACY[h];
   let [view, sub] = h.split("/");
   if (!VIEWS[view]) view = "home";
-  if (!VIEWS[view].includes(sub)) sub = VIEWS[view][0] || null;
-  const changed = st.route?.view !== view;
+  if (!VIEWS[view].includes(sub)) sub = OVERVIEW.has(view) ? null : VIEWS[view][0] || null;
+  const changed = st.route?.view !== view || (view === "results" && st.route?.sub !== sub);
   st.route = { view, sub };
   for (const v of document.querySelectorAll(".view")) {
     const on = v.dataset.view === view;
@@ -1345,22 +1549,31 @@ function route() {
     if (!on) continue;
     v.querySelectorAll(".pane").forEach((p) => (p.hidden = p.dataset.pane !== sub));
     v.querySelectorAll(".sub a").forEach((a) => a.setAttribute("aria-current", String(a.dataset.sub === sub)));
-    const subRow = v.querySelector(".sub"), openTab = subRow && subRow.querySelector(`a[data-sub="${sub}"]`);   // on a narrow screen the row of sub-tabs scrolls sideways: keep the open one in view
+    const subRow = v.querySelector(".sub"), openTab = subRow && sub && subRow.querySelector(`a[data-sub="${sub}"]`);   // on a narrow screen the row of sub-tabs scrolls sideways: keep the open one in view
     if (openTab && subRow.scrollWidth > subRow.clientWidth) subRow.scrollLeft = Math.max(0, openTab.offsetLeft - subRow.offsetLeft - 16);
   }
+  $("v-results").classList.toggle("open", view === "results" && !!sub);
   document.querySelectorAll("#nav a").forEach((a) => { if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  document.title = { home: "Sluice: structured incident records from raw multimedia logs", try: "Try it · Sluice", results: "Results · Sluice", how: "How it works · Sluice", data: "Data · Sluice", api: "API · Sluice", about: "About · Sluice" }[view];
+  document.title = { home: "Sluice: structured incident records from raw multimedia logs", try: "Try it · Sluice", results: (sub ? STORY_NAMES[sub] + " · " : "") + "Results · Sluice", how: "How it works · Sluice", data: "Data · Sluice", api: "API · Sluice" }[view];
   if (view === "data") { if (sub === "live") loadLive(); else firstQuery(); }
+  if (view === "api") renderApiExample();
+  const section = view === "how" && sub ? $("how-" + sub) : null;
   if (st.pendingFig) {
     const f = $("fig-" + st.pendingFig); st.pendingFig = null;
-    if (f) requestAnimationFrame(() => { f.scrollIntoView({ block: "center" }); f.classList.add("flash"); setTimeout(() => f.classList.remove("flash"), 1600); });
-  } else if (changed) scrollTo(0, 0);
-  guideRoute(view, sub);
+    if (f) {
+      for (let d = f.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;   // figures live inside expanders
+      const show = () => f.scrollIntoView({ block: "center" });
+      setTimeout(() => { show(); f.classList.add("flash"); setTimeout(() => f.classList.remove("flash"), 1600); }, 160);   // after the charts above it have redrawn at their real width
+      setTimeout(() => { const r = f.getBoundingClientRect(); if (r.top < 0 || r.top > innerHeight - 80) show(); }, 600);     // and once more if the page was still settling
+    }
+  } else if (section) { section.open = true; requestAnimationFrame(() => section.scrollIntoView({ block: "start" })); }
+  else if (changed) scrollTo(0, 0);
+  guideRoute(view, view === "how" ? null : sub);
 }
 
-// "Figure 8" anywhere in the prose becomes a link to that figure, whichever tab it lives on.
+// "Figure 8" anywhere in the prose becomes a link to that figure, whichever story it lives in.
 function linkFigures() {
-  const where = (n) => { const f = $("fig-" + n); return f ? f.parentElement.id.replace("figs-", "") : null; };
+  const where = (n) => { const f = $("fig-" + n); return f ? FIG_HOSTS[f.parentElement.id.replace("figs-", "")] : null; };
   const walker = document.createTreeWalker($("main"), NodeFilter.SHOW_TEXT, { acceptNode: (t) => (/Figure \d/.test(t.data) && !t.parentElement.closest("figure, a, pre, textarea, script") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -1387,10 +1600,12 @@ function setupShell() {
     const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem("sluice-theme", t); } catch { /* private mode: the choice lasts for this visit */ }
-    label(); readTheme(); blockDiagram();
+    label(); readTheme(); renderDiagram();
     if (st.figArgs) { renderFigures(...st.figArgs); }
   });
   $("lv-refresh").addEventListener("click", () => loadLive(true));
+  $("api-run").addEventListener("click", sendToApi);
+  addEventListener("resize", () => setLink(null));
 }
 
 // ------------------------------------------------------------------ boot
@@ -1406,10 +1621,16 @@ async function boot() {
   try {
     const [model, examples] = await Promise.all([modelP, J("data/examples.json")]);
     st.base = new Engine(model);
+    st.model = model;
     st.examples = examples;
     try { st.audio = st.base.withAdapter(await J("adapter-audio.json")); }
     catch { $("sw-adapter").disabled = true; }
+    buildCats();
     setupBoard();
+    setupHome();
+    // the diagram's "In this example" lines are what the model in this tab does with the start page's line
+    renderDiagram({ example: { text: HOME_LINE, res: st.base.extract(HOME_LINE), thr: st.base.gate?.threshold ?? 0, vocab: model.config.vocab, events: model.schema.enums.evt.length } });
+    renderFields(model, FIELD_NAMES, KEYS);
     const [S, runList, tlog] = await dataP;
     renderLLM(await J("data/llm_comparison.json").catch(() => null));
     const gh = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)\/?$/.exec(CFG.repo || "");
@@ -1420,6 +1641,10 @@ async function boot() {
     renderFollowup(runs, S);
     renderIteration(S, M);
     renderFigures(S, M, runs, tlog);
+    renderStories({ S, M, runs, model, llm: st.llm, limits: LIMITS.length });
+    // a finding that has not been measured for this copy of the site says so on its own page, and only then
+    if (!st.llm) $("llm-off").hidden = false; else if (!runs.cascade) $("casc-off").hidden = false;
+    if ($("realp-on").hidden) $("realp-off").hidden = false;
     linkFigures();
     setTimeout(measureLatency, 300);
   } catch (e) {

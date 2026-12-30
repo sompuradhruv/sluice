@@ -37,7 +37,7 @@ fix, and it found none of the log's real failures of a kind it knows
 | | |
 |---|---|
 | **Model** | Encoder-decoder transformer with a pointer-generator copy head, written from scratch in PyTorch (`sluice/model.py`). 1,289,345 parameters. |
-| **Structured output** | A state machine constrains decoding to the record schema and, for copied fields, to spans of the input (`sluice/constrain.py`). Output is always valid; values cannot be invented. |
+| **Structured output** | A state machine constrains decoding to the record schema and, for copied fields, to spans of the input (`sluice/constrain.py`). Output is always valid, and a copied value is always taken from the input: a run of it, with spaces ignored. |
 | **Fine-tuning** | LoRA adapters for onboarding a new subsystem, with a sweep over rank, placement, learning rate and label budget, compared against full fine-tuning and measured for forgetting (`sluice/finetune.py`). |
 | **Database** | One SQLite file holds the labelled data, every run's config and metrics, per-sample predictions and training curves. Reported numbers are SQL views over it (`sluice/schema.sql`). |
 | **Live data** | The API logs each request (event type, scores, timing; never the text) and stores records people confirm or fix on the site, validated against the schema and the text. PostgreSQL through SQLAlchemy, SQLite locally; tests run on both (`sluice/live.py`). |
@@ -68,8 +68,10 @@ On the final held-out set the 95% bootstrap interval for Sluice is
 68.8% to 74.6%, and the paired difference to the baseline is
 +12.8 points (95% interval +10.0 to +15.6, p < 0.001). On dev B the two are not distinguishable (−0.2 points (95% interval −3.2 to +3.0, p = 0.94)).
 
-Under the schema constraint every record is schema-valid and no copied value is
-invented, on every set. With the constraint off, 8.7%
+Under the schema constraint every record is schema-valid and every copied value
+occurs in the input, spaces aside, on every set. (Ignoring spaces is what reads
+“4096 x 2160” as `4096x2160`; it also lets the model join two neighbouring
+pieces by mistake, which it does in 16 values of the 900 final-set answers.) With the constraint off, 8.7%
 of held-out records contain a value that is not in the input.
 
 Trained without the copy head, the same architecture reaches
@@ -242,7 +244,8 @@ MCP (desktop assistants, IDE agents): `{"mcpServers": {"sluice": {"command": "py
 sluice/       schema, tokenizer, data generator, model, constrained decoder, training, fine-tuning,
               evaluation, baseline, statistics, relevance gate, log mining, export, NumPy runtime,
               service, REST API, MCP server, LangChain tool, cascade, CLI
-web/          the site: index.html, app.js, charts.js, engine.js (JS runtime), guide.js (tour, explanations), config.js, fonts,
+web/          the site: index.html, app.js, stories.js (results), diagram.js (how it works), charts.js, engine.js (JS runtime),
+              guide.js (tour, explanations), config.js, fonts,
               model.json, adapter, data
 tests/        pytest suite and the JavaScript parity check
 scripts/      build_data.py, run_experiments.sh, make_results.py, real_logs.py, real_media.py, cascade.py,

@@ -133,7 +133,7 @@ q,v only, all-attention at rank 8, learning rate ∈ {1e-3, 5e-3, 2e-2}, label b
 ## 7. Evaluation and what it showed
 
 Metrics: record exact match; micro-averaged field F1; schema validity;
-hallucination rate (a copy field not present in the input). All computed by
+hallucination rate (a copy field not present in the input, spaces ignored). All computed by
 SQL views (`schema.sql`) over stored predictions.
 
 Three iterations. The architecture never changed; each fix was to the training
