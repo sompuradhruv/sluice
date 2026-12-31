@@ -244,8 +244,8 @@ MCP (desktop assistants, IDE agents): `{"mcpServers": {"sluice": {"command": "py
 sluice/       schema, tokenizer, data generator, model, constrained decoder, training, fine-tuning,
               evaluation, baseline, statistics, relevance gate, log mining, export, NumPy runtime,
               service, REST API, MCP server, LangChain tool, cascade, CLI
-web/          the site: index.html, app.js, stories.js (results), diagram.js (how it works), charts.js, engine.js (JS runtime),
-              guide.js (tour, explanations), config.js, fonts,
+web/          the site: index.html, app.js, stories.js (results), diagram.js (how it works), game.js (You vs Sluice),
+              engine.js (JS runtime), worker.js, guide.js (tour, explanations), config.js, fonts,
               model.json, adapter, data
 tests/        pytest suite and the JavaScript parity check
 scripts/      build_data.py, run_experiments.sh, make_results.py, real_logs.py, real_media.py, cascade.py,

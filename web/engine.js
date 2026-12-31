@@ -380,18 +380,29 @@ export class Engine {
       const { P, copy, gate } = step(prev);
       let top = 0;
       for (let i = 1; i < P.length; i++) if (P[i] > P[top]) top = i;
-      let pick = top, nAllowed = P.length;
+      let pick = top, nAllowed = P.length, allowed = null;
       if (constrained) {
-        const allowed = st.allowed();
+        allowed = st.allowed();
         nAllowed = allowed.length;
         pick = allowed[0];
         for (const a of allowed) if (P[a] > P[pick]) pick = a;
       }
       const p = P[pick];
+      // opts.trace: the five most likely tokens at this step and whether the schema allowed each (for "Watch it write")
+      let cands = null;
+      if (opts.trace) {
+        const ok = allowed && new Set(allowed), best = [];
+        for (let i = 0; i < P.length; i++) {
+          if (best.length < 5) best.push(i); else if (P[i] > P[best[4]]) best[4] = i; else continue;
+          best.sort((x, y) => P[y] - P[x]);
+        }
+        cands = best.map((i) => ({ id: i, str: tok.vocab[i], p: P[i], ok: !ok || ok.has(i), pick: i === pick }));
+        if (!cands.some((x) => x.pick)) cands.push({ id: pick, str: tok.vocab[pick], p, ok: true, pick: true });
+      }
       logp += Math.log(Math.max(p, 1e-12));
       const isKey = tok.keyOf.has(pick);
       if (isKey) field = tok.keyOf.get(pick);
-      steps.push({ id: pick, str: tok.vocab[pick], p, gate, copy, top, topStr: tok.vocab[top], topP: P[top], overridden: pick !== top, nAllowed,
+      steps.push({ id: pick, str: tok.vocab[pick], p, gate, copy, top, topStr: tok.vocab[top], topP: P[top], overridden: pick !== top, nAllowed, cands,
         kind: pick === EOS ? "eos" : isKey ? "key" : "value", field: pick === EOS ? null : field });
       ids.push(pick);
       if (constrained) st.advance(pick);

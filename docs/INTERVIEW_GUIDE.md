@@ -524,57 +524,70 @@ warm-up and cosine decay; why AdamW; what gradient clipping protects against.
 Open the site a few minutes early so the API is awake (the pill at the top
 right says "API online").
 
-The site carries its own notes. **Tour** (top right, and the green button on
-the start page) walks through ten stops and shows a sentence or two to say at
-each; the arrow keys move between stops. **Explain this page** under every
-title says what is on screen, and every small **i** opens a plain-words
-explanation of a term. How it works → Glossary lists them all. If you lose
-your thread, open one and read it out.
+The site carries its own notes, and little else: the pages show, and the
+explaining is yours. **Tour** (the green button on the start page, and the pill
+at the top right on every other page) walks through ten stops and shows a
+sentence or two to say at each; the arrow keys move between stops. The small
+**i** beside each page title says what the page shows, and every other **i**
+explains one term in plain words. If you lose your thread, open one and read
+it out.
 
 The pages are **Start, Try it, Results, How it works, Data, API**. Results
-opens on six cards, one per finding; a card opens its chart, and the full
-tables are behind "View detailed results" on each.
+opens on six cards, one per finding; a card opens three or four large figures
+and at most one thing to play with. The tables and figures that used to sit
+behind them are in `RESULTS.md` and the slides.
 
 0. **Start.** "A device writes a line like this when something fails. The
    tool fills in this form. The amber values are copied from the text." Point
    at an amber value: its place in the line lights up. Press **Unrelated
    line**: "and this one it sets aside, because it is not a failure it knows."
+   Then **Open this line in Try it**.
 1. **Try it.** Pick **Camera**. Point at a field: a line joins it to the place
-   in the log it was copied from. Click a field for what it means.
+   in the log it was copied from.
 2. Change the error code and the device name in the log, press **Extract
    record**. "Values are copied, not recalled."
-3. Press **Compare: schema constraint off**, then **Another example** until a
-   row turns red. "This is what the raw model wanted to write; the constraint
-   stops it. It guarantees the form, not the meaning."
+3. Press **Watch it write**. The record is written one piece at a time. The
+   left box shows where the model is looking, the middle one the record so
+   far, the right one the pieces it thought likely. Drag the slider back and
+   forth. Press **Another example** a few times until a bar is crossed out in
+   red: "here its first choice was not allowed, and the rule checker made it
+   take the next one. The checker guarantees the form, not the meaning."
 4. Pick **Audio**: the audio adapter switches itself on (Advanced settings
    shows it). "434 kB on top of frozen weights."
-5. "No, fix it": change a field and save. "That correction is validated
-   against the schema and the text, stored in PostgreSQL, and one command
-   pulls it into the training set."
-6. **Whole log file**, load the sample log. "400 lines. Only the warnings and
-   errors are examined, and most of those are other components'. The bar
-   shows how the file was sorted." Open one incident: its line and its record.
-   Filter by subsystem.
+5. **Whole log file**, load the sample log. "400 lines. Only the warnings and
+   errors are examined, and most of those are other components'." Open one
+   incident: its line and its record.
+6. **You vs Sluice.** Hand over the keyboard. Five lines the model never
+   trained on, four choices each. "Reading these is harder than it looks, and
+   the model does it in a few hundredths of a second." It can lose a round:
+   that is the honest part.
 7. **Results → How accurate is it?** "Almost always right on familiar wording,
    about seven in ten on wording it has never seen, ahead of a rule program."
 8. **Results → Real phone logs.** "And this is where it fails. A real phone
    log: false alarms, a partial fix, and none of the real failures it has a
-   name for found, because my event list was invented." Use **Explore what
-   went wrong**. These two minutes are the strongest part of the demo; do not
-   skip them.
+   name for found, because my event list was invented." Show **A false
+   alarm** and **Failures it missed**. These two minutes are the strongest
+   part of the demo; do not skip them.
 9. **Results → Against an LLM.** "I measured the alternative, and it is more
-   accurate. Here is by how much and what it costs. So I chain them: on noisy
-   input one request in ten reaches the big model and the accuracy is the big
-   model's."
-10. **How it works.** Press **Follow a line through**, or click a box. Each one
-    has a short explanation and what happened to the example line there. Note
+   accurate. So I let them share the work." Drag the slider: "the further
+   right, the more requests need the GPU and the more answers are right."
+   Switch to **Familiar wording**: "here, handing over one request in ten
+   already matches the big model."
+10. **How it works.** Press **Follow a line through**, or click a box. Note
     that the relevance check is a branch off the encoder's output: the
     extractor still answers, and the check decides whether the record is
     reported.
 11. **Data.** Press a question: the answer is worked out from the database on
-    the spot. "Show me wrong predictions" is the one to end on: "I can show
-    you my failures." Then **Live database**: "every request I just made is
-    here, without its text."
+    the spot. "Show me its mistakes" is the one to end on: "I can show you my
+    failures." **View SQL** shows the query behind any answer.
+
+One thing to know before someone asks. The game scores only the kind of
+failure, and on that one question the rule program is slightly better than
+Sluice on the final held-out set (96.4% against 93.7%). The
+rule program falls behind on the whole record, where the values have to be
+found as well (58.9% against
+71.7%). That is why the game is you against Sluice
+only, and why the accuracy on the site is always the whole record.
 
 Three things to say precisely, because an earlier version of the site was
 loose about them:

@@ -281,6 +281,10 @@ def token(m):
             return pct(v) if kind == "llmpct" else pts(v) if kind == "llmpts" else (f"{v:,}" if isinstance(v, int) else str(v))
         except (KeyError, IndexError, ValueError):
             return "n/a"
+    if kind == "evt":     # {{evt:baseline}} -> share of final held-out incidents whose kind of failure that run names right
+        v = con.execute("SELECT AVG(json_extract(s.label, '$.evt') = json_extract(p.pred, '$.evt')) FROM predictions p JOIN samples s ON s.id = p.sample_id "
+                        "WHERE p.run_id = ? AND s.split = 'test_final'", (arg,)).fetchone()[0]
+        return pct(v)
     try:
         if kind == "ci":      # {{ci:test_final.base}} -> "68.8% to 74.7%"
             sp, who = arg.split(".")

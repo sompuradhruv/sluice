@@ -12,13 +12,17 @@ WEB = ROOT / "web"
 PAGE = (WEB / "index.html").read_text()
 GUIDE = (WEB / "guide.js").read_text()
 APP = (WEB / "app.js").read_text()
-SCRIPTS = {name: (WEB / name).read_text() for name in ("app.js", "guide.js", "stories.js", "diagram.js")}
+SCRIPTS = {name: (WEB / name).read_text() for name in ("app.js", "guide.js", "stories.js", "diagram.js", "game.js")}
 
 
 def js_object(source, name):
     """A flat object literal of strings and string lists, e.g. `const VIEWS = { home: [], ... };`, as a dict."""
     body = re.search(rf"const {name} = (\{{.*?\}});", source, re.S).group(1)
     return json.loads(re.sub(r'([{,]\s*)([A-Za-z_]\w*)\s*:', r'\1"\2":', body))
+
+
+def js_list(source, name):
+    return json.loads(re.search(rf"const {name} = (\[.*?\]);", source).group(1))
 
 
 def routes():
@@ -78,7 +82,7 @@ def test_the_plain_explanations_the_site_was_asked_to_use_are_there():
 
 def test_tour_and_page_explanations_point_at_pages_that_exist():
     stops = re.findall(r'^  \["([\w/]+)", "', GUIDE[GUIDE.index("export const STOPS"):], re.M)
-    pages = re.findall(r'^  "([\w/]+)": \["This page', GUIDE, re.M)
+    pages = re.findall(r'^  "([\w/]+)": \["', GUIDE[GUIDE.index("export const PAGES"):GUIDE.index("const BY_TEXT")], re.M)
     assert len(stops) >= 8 and set(stops) <= routes() and stops[0] == "home"
     assert set(pages) <= routes() and len(pages) >= 11
     for sentence in re.findall(r'^  \["[\w/]+", "[^"]+", "([^"]+)"\],$', GUIDE[GUIDE.index("export const STOPS"):], re.M):
@@ -91,36 +95,66 @@ def test_navigation_and_old_links():
     assert {view for view, _ in nav} == set(js_object(APP, "VIEWS"))
     old = js_object(APP, "LEGACY")
     assert set(old.values()) <= routes(), set(old.values()) - routes()
-    for gone in ("about/limits", "about/glossary", "results/cascade", "results/finetune", "results/confidence", "results/training"):
+    for gone in ("about/limits", "about/glossary", "how/glossary", "how/references", "how/history", "results/cascade", "results/finetune", "results/confidence", "results/training"):
         assert gone in old, f"a link to #/{gone} from an earlier version still lands somewhere"
     links = set(re.findall(r'href="#/([\w/]+)"', PAGE)) | {m for name in SCRIPTS for m in re.findall(r'"#/([\w/]+)"', SCRIPTS[name])}
     assert links <= routes(), links - routes()
     for view, subs in js_object(APP, "VIEWS").items():
         section = PAGE[PAGE.index(f'id="v-{view}"'):]
         section = section[:section.index("</section>")]
-        if view == "how":
-            assert all(f'id="how-{s}"' in section for s in subs)
-        else:
-            assert set(re.findall(r'data-pane="(\w+)"', section)) == set(subs)
+        assert set(re.findall(r'data-pane="(\w+)"', section)) == set(subs)
 
 
 def test_every_element_the_scripts_ask_for_is_on_the_page():
     ids = set(re.findall(r'id="([\w-]+)"', PAGE))
-    made = {"lat-live"}                                     # a table cell app.js creates itself
     for name, source in SCRIPTS.items():
-        asked = set(re.findall(r'\$\("([\w-]+)"\)', source))
-        assert asked <= ids | made, (name, asked - ids - made)
-    hosts = js_object(APP, "FIG_HOSTS")
-    assert all(f'id="figs-{h}"' in PAGE for h in hosts) and set(hosts.values()) <= set(js_object(APP, "VIEWS")["results"])
+        asked = set(re.findall(r'\$\("([\w-]+)"\)', source)) | {i for i in re.findall(r'\$\("([\w-]+)" \+', source) if not i.endswith("-")}
+        assert asked <= ids, (name, asked - ids)
+    for prefix, names in (("mode-", js_list(APP, "MODES")), ("pane-", js_list(APP, "MODES"))):
+        assert all(f'id="{prefix}{n}"' in PAGE for n in names)
+
+
+def test_the_page_stays_short():
+    """The site was cut back on purpose: no pager, no glossary page, no second tour button, no tables of figures."""
+    for gone in ('id="pager"', 'id="glossary"', 'id="reftbl"', 'id="perftbl"', "Typefaces", "Explain this page", "How was this calculated", "The short version", "Where to look"):
+        assert gone not in PAGE and gone not in GUIDE, gone
+    assert PAGE.count('id="tour-start"') == 1 and "Try it yourself" not in PAGE
+    assert PAGE.count("<table") <= 4, "one table each for REST routes, revision history and latest requests"
+    words = len(re.sub(r"<[^>]+>", " ", PAGE[PAGE.index("<main"):PAGE.index("</main>")]).split())
+    assert words < 900, words
+
+
+def test_watch_it_write_trace_does_not_change_the_answer():
+    """engine.js records the five likeliest pieces per step when asked; the page relies on that changing no pick."""
+    engine = (WEB / "engine.js").read_text()
+    block = engine[engine.index("if (opts.trace)"):engine.index("steps.push(")]
+    assert "pick =" not in block.replace("pick === ", "").replace("i === pick", "") and "cands" in engine[engine.index("steps.push("):][:400]
+
+
+def test_the_game_draws_held_out_test_lines_and_can_offer_four_choices():
+    game = SCRIPTS["game.js"]
+    assert 'SPLIT = "test_final"' in game and "ROUNDS = 5" in game
+    schema = json.loads((WEB / "model.json").read_text())["schema"]
+    names = set(re.findall(r"(\w+): \"", game[game.index("export const EVENT_NAMES"):game.index("const ROUNDS")]))
+    assert set(schema["enums"]["evt"]) <= names, set(schema["enums"]["evt"]) - names
+    rows = json.loads((WEB / "data" / "samples.json").read_text())
+    col = {c: i for i, c in enumerate(rows[0])}
+    pool = [r for r in rows[1:] if r[col["split"]] == "test_final"]
+    assert len(pool) >= 100
+    for r in pool:
+        events = schema["events"][r[col["subsystem"]]]
+        assert json.loads(r[col["label"]])["evt"] in events and len(events) >= 4, "the right answer and three others from the same part of the device"
 
 
 def test_hard_limits_on_the_page_are_the_models():
+    """The limits card takes the input and output lengths from the model's own configuration, not from a typed number."""
+    limits = APP[APP.index("const LIMITS = (cfg) => ["):APP.index("const CODE = {")]
+    assert "${cfg.max_src}" in limits and "${cfg.max_tgt - 1}" in limits
     cfg = json.loads((WEB / "model.json").read_text())["config"]
-    assert re.search(r'id="lim-src">(\d+)<', PAGE).group(1) == str(cfg["max_src"])
-    assert re.search(r'id="lim-tgt">(\d+)<', PAGE).group(1) == str(cfg["max_tgt"] - 1)
+    assert f'{cfg["max_src"]} tokens' not in limits
 
 
-def test_the_sentence_about_values_joined_across_a_space_matches_the_database():
+def test_what_is_said_about_values_joined_across_a_space_matches_the_database():
     db = ROOT / "artifacts" / "sluice.db"
     if not db.exists():
         pytest.skip("no evaluation database in this copy")
@@ -134,7 +168,9 @@ def test_the_sentence_about_values_joined_across_a_space_matches_the_database():
                 assert "".join(value.split()) in "".join(text.split()), "a copied value is a run of the input, spaces aside"
                 right += label.get(field) == value
                 wrong += label.get(field) != value
-    assert f"In the {len(rows)} answers on the final held-out set, {right} values are joined rightly and {wrong} wrongly." in APP
+    assert right > 0 and "two neighbouring pieces can be glued together by mistake" in APP
+    for doc in (ROOT / "docs" / "templates" / "README.md", ROOT / "README.md"):
+        assert f"which it does in {wrong} values of the {len(rows)} final-set answers" in doc.read_text(), doc
 
 
 def test_prepared_questions_run_and_their_charts_use_the_columns_they_name():
@@ -142,13 +178,26 @@ def test_prepared_questions_run_and_their_charts_use_the_columns_they_name():
     if not db.exists():
         pytest.skip("no evaluation database in this copy")
     con = sqlite3.connect(db)
-    ask = APP[APP.index("const ASK = ["):APP.index("const QUERIES = [")]
+    ask = APP[APP.index("const ASK = ["):APP.index("function loadScript")]
     queries = [json.loads(f'"{q}"') for q in re.findall(r'sql: "((?:[^"\\]|\\.)*)"', ask)]
-    assert len(queries) == 5
+    assert len(queries) == 4
     for sql in queries:
         assert con.execute(sql).fetchall(), sql
-    more = APP[APP.index("const QUERIES = ["):APP.index("function loadScript")]
-    for sql in re.findall(r'^  \["[^"]+", "((?:[^"\\]|\\.)*)"\],$', more, re.M):
-        assert con.execute(json.loads(f'"{sql}"')).fetchall(), sql
+    mistakes = con.execute(queries[-1]).fetchall()
+    assert len(mistakes) == 5 and all(right != said for _, _, right, said in mistakes) and len(re.search(r'table: \[(.*?)\]', ask).group(1).split('", "')) == 4
     final = dict(con.execute("SELECT run_id, exact_match FROM run_split_metrics WHERE split = 'test_final' AND run_id IN ('base', 'baseline')").fetchall())
     assert final["base"] > final["baseline"]
+
+
+def test_the_note_about_the_rule_program_naming_failures_matches_the_database():
+    """The game leaves the rule program out because on the kind of failure alone it is not behind; the guide says so with numbers."""
+    db = ROOT / "artifacts" / "sluice.db"
+    if not db.exists():
+        pytest.skip("no evaluation database in this copy")
+    con = sqlite3.connect(db)
+    named = {run: con.execute("SELECT AVG(json_extract(s.label, '$.evt') = json_extract(p.pred, '$.evt')) FROM predictions p JOIN samples s ON s.id = p.sample_id "
+                              "WHERE p.run_id = ? AND s.split = 'test_final'", (run,)).fetchone()[0] for run in ("base", "baseline")}
+    guide = (ROOT / "docs" / "INTERVIEW_GUIDE.md").read_text()
+    assert named["baseline"] > named["base"] and f"({100 * named['baseline']:.1f}% against {100 * named['base']:.1f}%)" in guide
+    assert "Rule program" not in SCRIPTS["game.js"] and "baseline" not in SCRIPTS["game.js"]
+

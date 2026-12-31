@@ -209,11 +209,12 @@ def test_sentences_on_the_site_match_the_numbers():
     assert "about one in a hundred" in app and 90 <= 1 / b["false_alarm_rate"] <= 115
     assert "about 3% of error lines from components it has no examples of" in app and 0.025 <= b["false_alarm_rate_unseen_components"] < 0.035
     k = media["known_kind_summary"]
-    assert "only six are of a kind Sluice has an event for, and whole-log mode found none of them" in app and (k["messages"], k["kept"]) == (6, 0)
+    assert "It found none of the six real failures it has a name for." in app and "it set aside every real failure it could have named" in app and (k["messages"], k["kept"]) == (6, 0)
     noisy = next(x for x in casc["splits"]["test_noisy"]["table"] if x["threshold"] == 0.8)
-    final = next(x for x in casc["splits"]["test_final"]["table"] if x["threshold"] == 0.8)
     assert "one request in ten" in guide and 0.08 <= noisy["sent"] <= 0.12 and noisy["exact"] >= casc["splits"]["test_noisy"]["llm_mean"] - 0.005
-    assert "catches about half of those on the final held-out set" in app and 0.45 <= final["sluice_wrong_caught"] <= 0.55
+    # the slider on the LLM page reads this curve: one accuracy for each share of requests handed over, none to all
+    for split in casc["splits"].values():
+        assert len(split["curve"]) == len(casc["shares"]) and split["curve"][0] == split["sluice"] and abs(split["curve"][-1] - split["llm_mean"]) < 1e-9
     assert "every time I trained it" in guide and all(v > casc["splits"]["test_final"]["sluice"] + 0.1 for v in casc["llm_seeds"]["test_final"]["exact"])
     held = casc["splits"]
     first = json.loads((ROOT / "web" / "data" / "llm_comparison.json").read_text())["splits"]

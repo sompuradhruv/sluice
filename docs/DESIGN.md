@@ -269,8 +269,9 @@ tokenizer, the schema and the gate), is read by two runtimes besides PyTorch:
   CLI. Serving therefore needs numpy, fastapi and uvicorn, not PyTorch: it
   starts in about a second and fits a free 512 MB instance with room to spare.
 * **The site is the API's front end.** When the API answers, extraction,
-  whole-log mining and SQL go to it; the JavaScript runtime draws the token
-  view and takes over completely while the API is asleep or absent. The site
+  whole-log mining and SQL go to it; the JavaScript runtime drives the
+  step-by-step view of an answer being written and the guessing game, and
+  takes over completely while the API is asleep or absent. The site
   is static files on GitHub Pages, so it loads at once and never sleeps; the
   API is a free Render web service that does (`docs/DEPLOY.md`).
 * **Two databases.** The evaluation database (SQLite, in the repository) is
