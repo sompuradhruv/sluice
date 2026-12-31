@@ -1,7 +1,7 @@
 // Guide layer: plain-language help on top of the site.
 //   - "i" marks: a small button next to a term opens a short explanation (INFO below);
 //   - one "i" beside each page title says what the page shows (PAGES below);
-//   - a guided tour: ten stops, each with a sentence or two to say.
+//   - a guided tour: nine stops, each with a sentence or two to say.
 // Nothing here changes what the model or the charts do.
 
 const $ = (id) => document.getElementById(id);
@@ -76,7 +76,10 @@ export const INFO = {
   sql: ["SQL", "The standard language for asking a database questions. You can run your own here."],
   api: ["API", "A web address other programs can call to use the model, without a person or a web page in between."],
   mcp: ["MCP server", "A standard way to offer a tool to AI assistants. With it, an assistant can ask Sluice to read a log instead of reading megabytes of text itself."],
-  ablation: ["Ablation", "Taking one part out of the system and measuring again, to see how much that part matters."],
+  ablation: ["Take a part out", "Switch a part off to see what it is for. Two models were trained, with and without the copy head, and each was tested with and without the schema constraint. The bars show the measured result of the version you select, on new wording."],
+  secondop: ["A second opinion", "A general language model, hosted by another company, reads the same text. It was not part of the measured tests and it can be wrong. Its answer is checked against the form and the text before it is shown. Your text is sent to that service."],
+  askdata: ["Ask in your own words", "A hosted language model turns your question into a database query. The query runs read-only on the test results, and View SQL shows exactly what was asked. The model can misread a question, so check the query. Your question is sent to that service."],
+  loop: ["From a fix to training data", "When a visitor confirms or fixes a record on Try it, it is checked against the form and the text, then stored here. One command exports the stored records as new training examples."],
   seed: ["Seed", "A number that fixes the random choices in a training run. Repeating a run with other seeds shows how much of a result is luck."],
   refit: ["Refitting the gate", "Fitting the gate again with extra examples: here about a thousand lines from a real phone log, marked as \"not a multimedia failure\"."],
   knownkind: ["A kind Sluice knows", "Sluice can only name the kinds of failure on its list: 18, or 24 with the audio add-on. A real failure of any other kind is outside what it can report."],
@@ -85,16 +88,15 @@ export const INFO = {
 
 // One explanation per page, behind the "i" beside its title: what is on screen and what it means.
 export const PAGES = {
-  "try": ["Try it", "The model runs here for real. Pick an example and press Extract record. Amber values were copied from the text: change a number in the text and extract again to see the record follow. Watch it write replays the answer one piece at a time. You vs Sluice is a five-line guessing game against the model."],
+  "try": ["Try it", "The model runs here for real. Pick an example, or type: the record follows as you edit. Amber values were copied from the text. Watch it write replays the answer one piece at a time. You vs Sluice is a five-line guessing game against the model."],
   "results": ["Results", "Each card is one finding with its main number. Open a card for the chart."],
   "results/accuracy": ["Accuracy", "How often every field of a record is right. Familiar wording is the easy test. New wording, which the model never saw in training, is the honest one. The rule program is a hand-written set of patterns given the same new wording."],
   "results/real": ["A real phone's log", "The hardest test. Everything else is measured on generated logs; here the model reads a real phone's log of over 1.5 million lines. It raised false alarms, real examples fixed part of that, and it found none of the real failures of a kind it knows."],
   "results/llm": ["Against a language model", "The same test given to a pretrained language model hundreds of times larger. After a short training run it is clearly more accurate on new wording, and it needs a GPU. The slider shows the two used together: Sluice answers first and hands over the answers it is least sure about. On familiar wording, handing over about one request in ten is enough to match the big model."],
   "results/size": ["Size and speed", "How big the model is, how fast it answers and how long it took to train. One speed was measured on the machine that built the project; the other is measured on your device as you read."],
   "results/audio": ["Adding audio", "A new area, audio, was added without retraining the model: a small add-on, called a LoRA adapter, trained on 800 examples. It is compared with retraining everything."],
-  "results/limits": ["Limits", "What the project cannot do, stated plainly, with the numbers."],
-  "how": ["How it works", "The diagram follows one log line through the model. Select a box to read what it does. Two ideas matter most: values are copied from the text instead of spelled from memory, and a rule checker only lets through answers that fit the form."],
-  "data/evaluation": ["The test results database", "Every labelled example, every experiment and every single prediction is in one database. Each button asks it a question and the answer is worked out on the spot. View SQL shows the query and lets you write your own."],
+  "how": ["How it works", "The diagram follows one log line through the model. Select a box to read what it does. Two ideas matter most: values are copied from the text instead of spelled from memory, and a rule checker only lets through answers that fit the form. Switch either off to see what it is worth."],
+  "data/evaluation": ["The test results database", "Every labelled example, every experiment and every single prediction is in one database. Each button asks it a question and the answer is worked out on the spot. You can also ask in your own words. View SQL shows the query and lets you write your own."],
   "data/live": ["Live requests", "The database behind the live API. It counts requests without keeping their text, and stores the records that visitors confirmed or corrected, so that they can become training examples."],
   "api": ["The API", "How other programs use the model: they send text to a web address and get the record back. The button makes a real request with whatever is in the Try it box."],
 };
@@ -132,7 +134,7 @@ function mark(host, key) {
 function annotate(root) {
   root.querySelectorAll("[data-info]").forEach((h) => mark(h, h.dataset.info));
   root.querySelectorAll("th, h3, dt, .lbl, .switch > span").forEach((h) => {
-    if (h.dataset.i || h.closest(".pop, #tourbar, .dg-panel, #found, #dbout, #ans-table, #cmp, #game, #w-body")) return;
+    if (h.dataset.i || h.closest(".pop, #tourbar, .dg-panel, #found, #dbout, #ans-table, #cmp, #game, #w-body, #intro, #so")) return;
     const own = [...h.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").trim().toLowerCase();
     const key = BY_TEXT[own] || BY_TEXT[h.textContent.trim().toLowerCase()];
     if (key) mark(h, key);
@@ -142,15 +144,14 @@ function annotate(root) {
 // ---- the tour ---------------------------------------------------------------------------------------------
 export const STOPS = [
   ["home", "What it is", "Engineers read thousands of log lines to find what broke. This tool reads them and fills in a small form for each failure."],
-  ["try", "See it work", "I paste a raw log line and press Extract. The amber values are copied straight from the text, not spelled from memory. Watch it write replays the answer one piece at a time."],
+  ["try", "See it work", "I paste a raw log line and the record follows as I type. The amber values are copied straight from the text, not spelled from memory. Watch it write replays the answer one piece at a time."],
   ["results/accuracy", "How often it is right", "On familiar wording it is right almost every time. On wording it has never seen it is right about seven times in ten, which beats a hand-written rule program."],
   ["results/real", "A real phone's log, and where it fails", "I ran it on a real phone log of over 1.5 million lines. It raised false alarms, and real examples fixed part of that. It found none of the real failures it knows by name, and most are kinds I never taught it."],
   ["results/llm", "Against a much bigger AI model", "I fine-tuned a language model hundreds of times larger on the same examples. It is more accurate on new wording, every time I trained it, but it needs a GPU. The slider shares the work: mine answers first and hands over what it is least sure about."],
   ["results/audio", "Teaching it something new", "To add audio I did not retrain the model. I trained a small add-on, called a LoRA adapter, on 800 examples, and it came within a fraction of a point of retraining everything."],
   ["results/size", "Small and fast", "The whole model is 1.3 megabytes and answers in about a hundredth of a second on an ordinary processor. It trained in under half an hour without a GPU."],
-  ["how", "How it works", "A small transformer reads the line. A copy head points at values in the text, a rule checker keeps every answer in the right format, and a separate check decides whether the line is one of its own."],
+  ["how", "How it works", "A small transformer reads the line. A copy head points at values in the text, a rule checker keeps every answer in the right format, and a separate check decides whether the line is one of its own. Switch a part off and the score drops."],
   ["data/evaluation", "Every number can be checked", "All examples, experiments and predictions are in one database. Each button asks it a question and shows the answer."],
-  ["results/limits", "What it cannot do", "The training data is generated, not real, and a bigger model beats it on accuracy. The limits are written down, with numbers."],
 ];
 let current = "home", lastStop = 0, touring = false;      // the page that is open, as the app's router resolved it
 const stopOf = (route) => STOPS.findIndex(([r]) => r === route);

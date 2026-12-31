@@ -533,9 +533,12 @@ explains one term in plain words. If you lose your thread, open one and read
 it out.
 
 The pages are **Start, Try it, Results, How it works, Data, API**. Results
-opens on six cards, one per finding; a card opens three or four large figures
+opens on five cards, one per finding; a card opens three or four large figures
 and at most one thing to play with. The tables and figures that used to sit
 behind them are in `RESULTS.md` and the slides.
+
+The first visit opens with a seven-second intro: three captions that are your
+opening lines. Any key or click skips it; the logo on the start page replays it.
 
 0. **Start.** "A device writes a line like this when something fails. The
    tool fills in this form. The amber values are copied from the text." Point
@@ -544,8 +547,8 @@ behind them are in `RESULTS.md` and the slides.
    Then **Open this line in Try it**.
 1. **Try it.** Pick **Camera**. Point at a field: a line joins it to the place
    in the log it was copied from.
-2. Change the error code and the device name in the log, press **Extract
-   record**. "Values are copied, not recalled."
+2. Change the error code and the device name in the log: the record follows
+   as you type. "Values are copied, not recalled."
 3. Press **Watch it write**. The record is written one piece at a time. The
    left box shows where the model is looking, the middle one the record so
    far, the right one the pieces it thought likely. Drag the slider back and
@@ -576,10 +579,24 @@ behind them are in `RESULTS.md` and the slides.
 10. **How it works.** Press **Follow a line through**, or click a box. Note
     that the relevance check is a branch off the encoder's output: the
     extractor still answers, and the check decides whether the record is
-    reported.
+    reported. Then **Take a part out**: switch the copy head off and the score
+    on new wording falls from 71.7% to
+    38.0%; switch the schema constraint off and
+    8.7% of records contain a made-up
+    value. "That is why both parts are there."
 11. **Data.** Press a question: the answer is worked out from the database on
     the spot. "Show me its mistakes" is the one to end on: "I can show you my
     failures." **View SQL** shows the query behind any answer.
+
+If the API has a language-model key (`docs/DEPLOY.md`), two more things work.
+**Ask a bigger model** on Try it sends the line to a hosted language model and
+shows its record beside Sluice's, with differences marked. A box on Data takes
+a question in plain words, has that model write the query, and shows the
+answer and the SQL. Say this precisely: it is a general hosted model, not the
+one you fine-tuned, and it was not measured. The measured comparison is the
+fine-tuned model on the Results page. Saving a fix on Try it now answers
+"Saved as training example #N" with a link to the live data: that is the
+"maintain a database for training" line of the posting, shown working.
 
 One thing to know before someone asks. The game scores only the kind of
 failure, and on that one question the rule program is slightly better than

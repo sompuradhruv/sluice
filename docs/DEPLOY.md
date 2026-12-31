@@ -111,7 +111,7 @@ What the Blueprint sets, if you prefer to create the service by hand
 | Build command | `pip install -r requirements-serve.txt` |
 | Start command | `uvicorn sluice.api:app --host 0.0.0.0 --port $PORT` |
 | Health check path | `/health` |
-| Environment variables | `PYTHON_VERSION` = `3.12.11`, `DATABASE_URL` = the Neon string |
+| Environment variables | `PYTHON_VERSION` = `3.12.11`, `DATABASE_URL` = the Neon string, optionally `LLM_API_KEY` (see below) |
 | Instance type | Free |
 
 ## 6. Tell the site where the API is
@@ -144,6 +144,32 @@ Put the site address in the README (`> Live demo:` line) and on your CV.
   that sleeps when idle stays inside it.
 * If the API is down for any reason, the site still works from the model in
   the page, and says so. That is a design decision; say it out loud.
+
+## Optional: a live language model
+
+Two features use a hosted language model: **Ask a bigger model** on Try it and
+**ask in your own words** on Data. They stay hidden until the API has a key.
+
+1. Create a free API key at a service that speaks the OpenAI chat protocol.
+   The defaults in `sluice/assist.py` are for Groq (console.groq.com → API
+   Keys). Free tiers are small and change often: check the service's own
+   limits page.
+2. Render → your service → **Environment** → **Add environment variable** →
+   key `LLM_API_KEY`, value the key → **Save**. Render restarts the API.
+   Never put the key in the repository or in a chat.
+3. Reload the site. `/health` now reports `"llm": {"enabled": true, ...}` and
+   the two features appear.
+
+To use another service or model, also set `LLM_BASE_URL` (for example
+`https://api.groq.com/openai/v1`) and `LLM_MODEL` (one model id, or several
+separated by commas; they are tried in order when one is busy or gone).
+
+What to know: the text of a request to these two features is sent to that
+service. The API never trusts the answer: a record is checked against the
+schema and the text, and a query runs only on the read-only test database.
+The API also keeps its own limits (6 calls a minute per address, 10 a minute
+and 250 a day in total). This model is a general one and is not the
+fine-tuned model in the measured results; the site says so.
 
 ## Getting the corrections out
 

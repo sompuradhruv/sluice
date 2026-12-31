@@ -11,6 +11,9 @@ Two databases sit behind it:
   requests this API has served, and the records people confirmed or corrected through
   ``POST /feedback``.
 
+Two more endpoints (/second-opinion, /ask) pass a question to a hosted language model when the server
+has a key for one (``sluice/assist.py``).  Its answers are checked here before they are returned.
+
 No PyTorch is needed (requirements-serve.txt).  The static site in ``web/`` is also served at ``/``,
 so one process is enough locally; CORS is open so the site can live on another host.
 """
@@ -25,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, db, live
+from . import __version__, assist, db, live
 from .schema import SCHEMAS, ordered, validate
 from .service import get_extractor
 
@@ -34,6 +37,10 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_MINE_LINES = 2000     # warning-or-worse lines examined per /mine call (about 20 s of compute at worst)
 SQL_SECONDS = 3.0         # a read-only query is interrupted after this long
 FEEDBACK_LIMIT = live.RateLimit(30, 3600)   # corrections one address may submit per hour
+# The hosted language model runs on somebody's free quota: a few calls a minute for one address, and a ceiling for everyone together.
+LLM_ADDRESS_LIMIT = live.RateLimit(6, 60)
+LLM_MINUTE_LIMIT = live.RateLimit(10, 60)
+LLM_DAY_LIMIT = live.RateLimit(250, 86400)
 app = FastAPI(title="Sluice", version=__version__, description="Structured incident extraction from multimedia pipeline logs.")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
@@ -59,6 +66,15 @@ class SqlRequest(BaseModel):
     sql: str = Field(..., max_length=2000)
 
 
+class OpinionRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=assist.MAX_TEXT, description="One incident, as for /extract.")
+    adapter: str | None = None
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=3, max_length=assist.MAX_QUESTION, description="A question about the test results, in plain words.")
+
+
 class FeedbackRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=live.MAX_TEXT, description="The log text the record belongs to.")
     record: dict[str, str] = Field(..., description="The right record for that text: the model's own if it was correct, or the fixed one.")
@@ -77,7 +93,7 @@ def _log(**kw) -> None:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": __version__, **get_extractor().info(), "live_database": live.configured()}
+    return {"status": "ok", "version": __version__, **get_extractor().info(), "live_database": live.configured(), "llm": assist.info()}
 
 
 @app.get("/schema")
@@ -117,6 +133,60 @@ def mine_log(req: MineRequest, tasks: BackgroundTasks):
     return out
 
 
+def _caller(request: Request) -> str:
+    return (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip() or "unknown"
+
+
+def _llm_gate(request: Request) -> None:
+    """Refuse a language-model call before it is made: not configured, or over this server's own limits."""
+    if not assist.info()["enabled"]:
+        raise HTTPException(503, "no language model is configured on this server")
+    if not LLM_ADDRESS_LIMIT.allow(_caller(request)):
+        raise HTTPException(429, "too many questions from this address; try again in a minute")
+    if not (LLM_MINUTE_LIMIT.allow("all") and LLM_DAY_LIMIT.allow("all")):
+        raise HTTPException(429, "the language model's free quota is used up for now")
+
+
+@app.post("/second-opinion")
+def second_opinion(req: OpinionRequest, request: Request, tasks: BackgroundTasks):
+    """Ask a hosted language model for its record of the same incident.
+
+    The answer is checked like a saved correction: against the schema, and every copied value against the text.
+    Problems are returned with it, not hidden.  This model was not part of the measured experiments.
+    """
+    try:
+        schema = get_extractor().schema(req.adapter)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    _llm_gate(request)
+    try:
+        out = assist.second_opinion(req.text, schema)
+    except assist.Busy as e:
+        raise HTTPException(429, str(e))
+    except assist.Unavailable as e:
+        raise HTTPException(503, str(e))
+    tasks.add_task(_log, endpoint="second-opinion", adapter=req.adapter, result=out, latency_ms=out["latency_ms"])
+    return out
+
+
+@app.post("/ask")
+def ask(req: AskRequest, request: Request, tasks: BackgroundTasks):
+    """Answer a plain question about the test results: a language model writes one SELECT, and it runs read-only."""
+    _llm_gate(request)
+    try:
+        query, model, ms = assist.question_to_sql(req.question)
+    except assist.Busy as e:
+        raise HTTPException(429, str(e))
+    except assist.Unavailable as e:
+        raise HTTPException(503, str(e))
+    try:
+        out = read_only_query(query, 50)
+    except (ValueError, sqlite3.Error) as e:
+        raise HTTPException(422, {"message": "the query the model wrote did not run", "sql": query, "error": str(e)[:200]})
+    tasks.add_task(_log, endpoint="ask", n_items=len(out["rows"]), latency_ms=ms)
+    return {"question": req.question, "sql": query, **out, "model": model, "latency_ms": round(ms, 1)}
+
+
 @app.post("/feedback")
 def feedback(req: FeedbackRequest, request: Request):
     """Store a confirmed or corrected record as labelled data.
@@ -125,8 +195,7 @@ def feedback(req: FeedbackRequest, request: Request):
     malformed or invented can be stored.  The model's own answer is recomputed here, not trusted
     from the client.
     """
-    who = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip() or "unknown"
-    if not FEEDBACK_LIMIT.allow(who):
+    if not FEEDBACK_LIMIT.allow(_caller(request)):
         raise HTTPException(429, "too many corrections from this address in the last hour")
     ex = get_extractor()
     try:

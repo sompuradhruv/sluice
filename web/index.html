@@ -286,12 +286,8 @@ pre.code{margin:0;background:var(--code-bg);color:var(--code-ink);border:1px sol
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-selected=true]{background:var(--surface);border-color:var(--rule);color:var(--ink);font-weight:600}
 
-.foot{max-width:1160px;margin:0 auto;padding:16px 20px 40px;border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:6px 28px;justify-content:space-between;font-size:13px;color:var(--ink-3)}
-.foot a{color:var(--ink-2);font-weight:500}
-.foot a+a{margin-left:14px}
 details.more{margin-top:14px}
 details.more>summary{cursor:pointer;font-size:13.5px;font-weight:550;color:var(--ink-2);margin-bottom:10px}
-.foot span:first-child{color:var(--ink-2)}
 
 /* ---- start page ---- */
 .hero{padding:22px 0 4px;max-width:860px}
@@ -575,19 +571,9 @@ details.adv>summary:focus-visible{outline:2px solid var(--focus);outline-offset:
 @media (max-width:860px){.rr{grid-template-columns:minmax(0,1fr)}}
 .rr pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;min-height:150px}
 .rr .lbl{margin-bottom:6px}
-.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 @media (max-width:980px){.ways{grid-template-columns:minmax(0,1fr)}}
-.way{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:14px 16px;min-width:0}
-.way h3{font-size:15.5px;font-weight:620;margin:0 0 4px}
-.way p{font-size:13.5px;color:var(--ink-2);margin:0 0 10px}
-.way pre{margin:0;font-family:var(--mono);font-size:11.8px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code-bg);border:1px solid var(--rule);border-radius:8px;padding:9px 11px}
-.way table{border-collapse:collapse;width:100%;font-size:12.8px}
-.way td{padding:3px 8px 3px 0;vertical-align:top;border-bottom:1px solid var(--rule-2)}
-.way tr:last-child td{border-bottom:0}
-.way td:first-child{font-family:var(--mono);font-size:11.8px;white-space:nowrap}
 #v-api>h2{margin-top:26px}
 #v-api>details.more{margin-top:18px}
-.foot a{margin-right:14px}.foot a+a{margin-left:0}
 
 /* ================================================================ calmer pages: one button per job, three new interactions */
 body[data-view=home] #tour-btn{display:none}
@@ -652,11 +638,6 @@ body[data-view=home] #tour-btn{display:none}
 #sqlbox #dbout{margin-top:12px;max-height:320px;overflow:auto}
 .adv-pop .fine{margin:0;max-width:30ch;font-size:12.5px}
 /* ---- limits, as cards */
-#limlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
-@media (max-width:760px){#limlist{grid-template-columns:minmax(0,1fr)}}
-.limc{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:15px 17px}
-.limc b{display:block;font-size:15.5px;font-weight:620}
-.limc p{margin:6px 0 0;color:var(--ink-2);font-size:14px;max-width:none}
 .vh h1 button.i{vertical-align:middle;margin-left:10px;width:21px;height:21px;font-size:12.5px;letter-spacing:0}
 button.i[hidden]{display:none}
 .presets button{min-height:0;padding:14px 16px}
@@ -678,9 +659,108 @@ button.i[hidden]{display:none}
   #ans-table td::before{content:attr(data-h) ": ";font-family:var(--sans);font-size:12px;font-weight:500;color:var(--ink-3)}
   .playbar .seg button{padding:6px 9px;font-size:13px}
 }
+/* ---- intro: three beats, once per visit, on the start page only */
+.intro{position:fixed;inset:0;z-index:200;background:#06231B;color:#EAF2EE;display:grid;grid-template-rows:auto auto 1fr;padding:clamp(18px,3vw,34px) clamp(20px,6vw,90px) clamp(24px,5vh,60px);gap:clamp(18px,4vh,44px);transition:opacity .45s ease;overflow:hidden;cursor:pointer}
+.intro.out{opacity:0;pointer-events:none}
+.intro-top{display:flex;align-items:baseline;gap:14px;font-size:15px}
+.intro-brand{font-weight:680;font-size:19px;letter-spacing:-.01em}
+.intro-by{color:rgba(234,242,238,.6);font-size:14px}
+.intro-skip{all:unset;margin-left:auto;cursor:pointer;font:500 14px var(--sans);color:rgba(234,242,238,.8);border:1px solid rgba(234,242,238,.3);border-radius:8px;padding:6px 14px}
+.intro-skip:hover{border-color:#EAF2EE;color:#fff}
+.intro-skip:focus-visible{outline:2px solid #9CC2FF;outline-offset:2px}
+.intro-cap{order:2;margin:0;font-size:clamp(26px,4.6vw,52px);font-weight:640;letter-spacing:-.028em;line-height:1.08;min-height:2.2em;max-width:20ch;text-wrap:balance}
+.intro-cap.in{animation:cap .5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes cap{from{opacity:0;transform:translateY(10px)}}
+.intro-stage{order:3;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center;align-self:start;min-width:0}
+.intro-log{margin:0;font:13px/2.05 var(--mono);color:rgba(234,242,238,.5);overflow:hidden;white-space:pre;min-width:0}
+.intro-log span:first-child,.intro-log span:last-child{color:rgba(234,242,238,.22)}
+.intro-log span:nth-child(2),.intro-log span:nth-last-child(2){color:rgba(234,242,238,.36)}
+.intro-log span{display:block;overflow:hidden;text-overflow:ellipsis;padding:0 10px;border-radius:7px;opacity:0;transition:color .5s,background .5s,opacity .5s}
+.intro.s1 .intro-log span{opacity:1;transition-delay:calc(var(--n,0)*70ms)}
+.intro.s2 .intro-log span{transition-delay:0s}
+.intro-log mark{background:transparent;color:inherit;border-radius:4px;padding:1px 3px;margin:0 -3px;transition:background .4s,color .4s}
+.intro.s2 .intro-log span{opacity:.38}
+.intro-log .hit{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding-top:5px;padding-bottom:5px}
+.intro.s2 .intro-log .hit{opacity:1;color:#fff;background:rgba(255,255,255,.09)}
+.intro.s3 .intro-log mark{background:#FBE6A6;color:#3D2C00}
+.intro.s3 .intro-log mark:nth-of-type(2){transition-delay:.25s}
+.intro.s3 .intro-log mark:nth-of-type(3){transition-delay:.5s}
+.intro-rec{margin:0;background:#fff;color:#10161D;border-radius:14px;padding:6px 20px;display:grid;grid-template-columns:max-content minmax(0,1fr);box-shadow:0 30px 60px -30px rgba(0,0,0,.6);opacity:0;transform:translateY(14px) scale(.98);transition:opacity .5s,transform .5s cubic-bezier(.2,.7,.2,1);min-width:0}
+.intro.s3 .intro-rec{opacity:1;transform:none}
+.intro-rec dt,.intro-rec dd{margin:0;padding:9px 0;border-top:1px solid #E9EDF1;opacity:0;transition:opacity .35s}
+.intro-rec dt{color:#4A5564;font:14px/1.5 var(--sans);padding-right:18px}
+.intro-rec dd{font:13.5px/1.6 var(--mono);overflow-wrap:anywhere}
+.intro-rec dt:first-of-type,.intro-rec dt:first-of-type+dd{border-top:0}
+.intro-rec mark{background:#FBE6A6;color:#3D2C00;border-radius:4px;padding:1px 5px;box-shadow:inset 0 -2px 0 #C98F00}
+.intro.s3 .intro-rec dt,.intro.s3 .intro-rec dd{opacity:1;transition-delay:calc(.25s + var(--i,0)*.14s)}
+@media (max-width:760px){
+  .intro-stage{grid-template-columns:minmax(0,1fr);gap:16px}
+  .intro-log{font-size:11.5px;line-height:1.9}
+  .intro-log span:nth-child(-n+2),.intro-log span:nth-last-child(-n+2){display:none}
+  .intro-cap{min-height:2.3em}
+}
+/* ---- a second opinion from a hosted language model */
+.so{margin-top:10px;padding:10px 0 4px}
+.so-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:0 14px 6px}
+.so-head .lbl{margin:0}
+.so-head small{font:12px var(--mono);color:var(--ink-3)}
+.so .frow{cursor:default;grid-template-columns:104px minmax(0,1fr) max-content}
+.so .frow:hover{background:none}
+.so .frow .tag{font:500 11.5px var(--sans);color:var(--warn);border:1px solid currentColor;border-radius:99px;padding:0 7px}
+.so .frow.same .v{color:var(--ink-2)}
+.so-say{margin:6px 14px 6px;font-size:13.5px;color:var(--ink-2)}
+.so-say b{color:var(--ink)}
+.so>.note{margin:4px 14px 8px}
+#so-btn.nudge{border-color:var(--accent);color:var(--accent);font-weight:600}
+/* ---- take a part out */
+.ablate{margin-top:16px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:14px 18px 16px}
+.ab-top{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-bottom:14px}
+.ab-top .lbl{margin:0 6px 0 0;font-size:14.5px;font-weight:620;color:var(--ink)}
+#blockdiagram .node{transition:opacity .3s}
+#blockdiagram.no-copy .node[data-id=copy],#blockdiagram.no-copy .node[data-id=mix],#blockdiagram.no-rule .node[data-id=rule]{opacity:.22}
+/* ---- ask the data in your own words */
+.askbox{display:flex;gap:10px;align-items:center;margin-top:12px}
+.askbox input{flex:1;min-width:0;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:10px 14px;font-size:14.5px}
+.askbox input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.askbox .lbl{margin:0}
+.verdict.q{font-weight:500;color:var(--ink-2)}
+#fb-msg a{color:inherit;font-weight:600}
+/* ---- motion: things grow or settle when the visitor opens them; nothing moves on its own */
+@media (prefers-reduced-motion:no-preference){
+  .view:not([hidden]){animation:settle .28s ease both}
+  @keyframes settle{from{opacity:0;transform:translateY(6px)}}
+  .pane:not([hidden]) .kpi .trk i,.pane:not([hidden]) .hb .t i,.stories .mini i,.answer .hb .t i{animation:grow .7s cubic-bezier(.2,.7,.2,1) both}
+  @keyframes grow{from{width:0}}
+  .pane:not([hidden]) .kpi b{animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+  .pane:not([hidden]) .kpi:nth-child(2) b{animation-delay:.08s}.pane:not([hidden]) .kpi:nth-child(3) b{animation-delay:.16s}.pane:not([hidden]) .kpi:nth-child(4) b{animation-delay:.24s}
+  @keyframes rise{from{opacity:0;transform:translateY(8px)}}
+  #h-rec dt,#h-rec dd{animation:rise .32s ease both;animation-delay:calc(var(--i,0)*.05s)}
+  .story{transition:transform .18s ease,box-shadow .18s ease,border-color .18s}
+  .story:hover{transform:translateY(-2px)}
+  .g-reveal:not([hidden]) div{animation:rise .3s ease both}
+  .g-reveal:not([hidden]) div+div{animation-delay:.12s}
+}
 </style>
 </head>
 <body>
+
+<div class="intro" id="intro" role="dialog" aria-label="Introduction" hidden>
+  <div class="intro-top"><span class="intro-brand">Sluice</span><span class="intro-by" id="intro-by"></span><button class="intro-skip" id="intro-skip" type="button">Skip</button></div>
+  <div class="intro-stage" aria-hidden="true">
+    <pre class="intro-log"><span style="--n:0">12-22 05:30:18.472  6536  8604 I WindowManager: Relayout Window{fc26 u0 StatusBar}</span>
+<span style="--n:1">12-22 05:30:19.183 20539 10154 I AudioFlinger: track 28793 ready</span>
+<span style="--n:2">12-22 05:30:21.618 30531 24913 D PowerManagerService: release wakelock AudioMix</span>
+<span style="--n:3">12-22 05:30:22.179 20001  2862 V Camera3-Stream: getBuffer stream 0 frame 5406</span>
+<span style="--n:4" class="hit" id="intro-line">&lt;3&gt;[ 5739.303916] <mark>exynos-is</mark>: sensor <mark>imx766</mark> i2c transfer failed on bus 2 rc=<mark>-110</mark></span>
+<span style="--n:5">12-22 05:30:25.384  5985 27354 D Choreographer: frame time 53402 ns</span>
+<span style="--n:6">12-22 05:30:27.678 31367 11876 D CameraService: onTorchStatusChanged for camera 1</span>
+<span style="--n:7">12-22 05:30:27.994 10481  1994 D PowerManagerService: acquire wakelock AudioMix</span>
+<span style="--n:8">12-22 05:30:28.167 19268 15042 I WindowManager: Relayout Window{bb23 u0 StatusBar}</span></pre>
+    <dl class="intro-rec" id="intro-rec"></dl>
+  </div>
+  <p class="intro-cap" id="intro-cap" aria-live="polite"></p>
+</div>
+<script>(function(){try{var h=location.hash.replace(/^#\/?/,"");if((h===""||h==="home")&&!sessionStorage.getItem("sluice-intro")&&!matchMedia("(prefers-reduced-motion: reduce)").matches)document.getElementById("intro").hidden=false}catch(e){}})()</script>
 
 <header class="top">
   <div class="top-in">
@@ -806,6 +886,7 @@ button.i[hidden]{display:none}
           <div class="recacts">
             <button class="btn ghost sm" id="copy" type="button">Copy JSON</button>
             <button class="btn ghost sm" id="cmp-btn" type="button" aria-expanded="false" aria-controls="cmp">Compare: schema constraint off</button>
+            <button class="btn ghost sm" id="so-btn" type="button" hidden>Ask a bigger model</button>
             <span id="fb" hidden>
               <span class="ask">Is this record right?</span>
               <button class="btn ghost sm" id="fb-ok" type="button">Yes, save it</button>
@@ -813,6 +894,7 @@ button.i[hidden]{display:none}
             </span>
           </div>
           <div id="cmp" class="well" hidden></div>
+          <div id="so" class="well so" hidden aria-live="polite"></div>
           <p id="fb-msg" aria-live="polite"></p>
         </div>
       </div>
@@ -893,7 +975,6 @@ button.i[hidden]{display:none}
     <a href="#/results/llm" data-sub="llm" id="sub-llm" hidden>Against an LLM</a>
     <a href="#/results/size" data-sub="size">Size and speed</a>
     <a href="#/results/audio" data-sub="audio">Adding audio</a>
-    <a href="#/results/limits" data-sub="limits">Limits</a>
   </nav>
 
   <div class="pane" data-pane="accuracy" hidden>
@@ -943,10 +1024,6 @@ button.i[hidden]{display:none}
     <p class="srcnote keep" id="audio-note"></p>
   </div>
 
-  <div class="pane" data-pane="limits" hidden>
-    <p class="verdict keep">What it cannot do.</p>
-    <div id="limlist"></div>
-  </div>
 </section>
 
 <!-- ================================================================ How it works -->
@@ -961,6 +1038,15 @@ button.i[hidden]{display:none}
       <div id="blockdiagram"></div>
     </div>
     <aside class="dg-panel" id="dg-panel" aria-live="polite"></aside>
+  </div>
+
+  <div class="ablate" id="ablate" hidden>
+    <div class="ab-top">
+      <span class="lbl" data-info="ablation">Take a part out</span>
+      <label class="switch"><input type="checkbox" id="ab-copy" checked><span>Copy head</span></label>
+      <label class="switch"><input type="checkbox" id="ab-rule" checked><span>Schema constraint</span></label>
+    </div>
+    <div class="hbars" id="ab-bars"></div>
   </div>
 
   <h2 class="hh" data-info="record">The record</h2>
@@ -991,6 +1077,11 @@ button.i[hidden]{display:none}
 
   <div class="pane" data-pane="evaluation" id="database">
     <div class="presets" id="queries" role="group" aria-label="Questions to ask the database"></div>
+    <form class="askbox" id="askbox" hidden>
+      <input type="text" id="ask-q" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Or ask in your own words" aria-label="Ask a question about the test results">
+      <button class="btn" id="ask-go" type="submit">Ask</button>
+      <span class="lbl" data-info="askdata"></span>
+    </form>
     <div class="answer" id="answer" hidden>
       <p class="verdict keep" id="ans-say" aria-live="polite"></p>
       <div class="chartcard" id="ans-chartbox" hidden><div class="hbars" id="ans-chart"></div></div>
@@ -1012,7 +1103,7 @@ button.i[hidden]{display:none}
         <div><b id="lv-day">0</b><span>in the last 24 hours</span></div>
         <div><b id="lv-lines">0</b><span>log lines read</span></div>
         <div><b id="lv-lat">–</b><span>median model time</span></div>
-        <div><b id="lv-corr">0</b><span>records confirmed or fixed</span></div>
+        <div><b id="lv-corr">0</b><span data-info="loop">saved as training examples</span></div>
       </div>
       <div class="two" style="margin-top:6px">
         <div><h3>Events found most often</h3><div class="bars" id="lv-events"></div></div>
@@ -1044,26 +1135,7 @@ button.i[hidden]{display:none}
     </div>
   </div>
 
-  <div class="ways" style="margin-top:20px">
-    <div class="way">
-      <h3>REST</h3>
-      <table><tbody>
-        <tr><td>POST /extract</td><td>one incident</td></tr>
-        <tr><td>POST /mine</td><td>a whole log</td></tr>
-        <tr><td>POST /feedback</td><td>save a correction</td></tr>
-        <tr><td>POST /sql</td><td>query the test results</td></tr>
-      </tbody></table>
-    </div>
-    <div class="way">
-      <h3 data-info="mcp">MCP server</h3>
-      <pre>python -m sluice.mcp_server</pre>
-    </div>
-    <div class="way">
-      <h3>LangChain tool</h3>
-      <pre>from sluice.langchain_tool import sluice_tool</pre>
-    </div>
-  </div>
-  <details class="more"><summary>Full code</summary>
+  <details class="more" style="margin-top:20px"><summary>Ways to call it: REST, Python, MCP server, LangChain</summary>
     <div class="tabs" role="tablist" id="tabs" style="margin-top:12px"></div>
     <pre class="code" id="tabcode"></pre>
   </details>
@@ -1081,10 +1153,6 @@ button.i[hidden]{display:none}
   </div>
 </div>
 
-<footer class="foot">
-  <span id="foot-by">Sluice, an independent portfolio project.</span>
-  <span id="foot-links"></span>
-</footer>
 
 <script src="config.js"></script>
 <script type="module" src="app.js"></script>

@@ -10,6 +10,7 @@ import { setupGuide, onRoute as guideRoute, INFO } from "./guide.js";
 import { renderStories, hbars, setLatency, pct } from "./stories.js";
 import { renderDiagram, renderFields } from "./diagram.js";
 import { setupGame, EVENT_NAMES } from "./game.js";
+import { playIntro } from "./intro.js";
 
 const $ = (id) => document.getElementById(id);
 const J = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); });
@@ -21,10 +22,15 @@ const CFG = window.SLUICE_CONFIG || {};
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const API = (CFG.api || "").trim().replace(/\/+$/, "") || (LOCAL ? location.origin : "");  // a local uvicorn serves both site and API
 const st = { base: null, audio: null, examples: [], exIdx: 0, last: null, db: null, apiUp: false, file: null, mined: null, mining: false, abort: false,
-  seq: 0, liveAt: 0, dbRan: false };
+  seq: 0, liveAt: 0, dbRan: false, llm: null };
 const serverMode = () => st.apiUp && $("run-where").value === "server";
 const post = (path, body) => fetch(API + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-  .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`); return r.json(); });
+  .then(async (r) => {
+    if (r.ok) return r.json();
+    const d = (await r.json().catch(() => ({}))).detail, e = new Error(typeof d === "string" ? d : d?.message || `HTTP ${r.status}`);
+    e.status = r.status; e.detail = d;
+    throw e;
+  });
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ------------------------------------------------------------------ playground: one incident
@@ -155,12 +161,13 @@ function renderCompare() {
   box.append(t);
 }
 
-function run() {
+// typing: the visitor is still editing the line.  The record follows in this tab; nothing is sent until they press Extract.
+function run({ typing = false } = {}) {
   const eng = engine();
   if (!eng) return;
   const text = $("log").value, constrained = $("sw-constrain").checked, adapter = $("sw-adapter").checked && st.audio ? "audio" : null;
   if (!text.trim()) { $("status").textContent = "Paste a log line first."; return; }
-  closeFix();
+  if (!typing) closeFix();
   const res = eng.extract(text, { constrained });
   const spans = fieldSpans(res);
   st.last = { res, text, eng, adapter, constrained, server: null };
@@ -173,6 +180,7 @@ function run() {
   $("fieldinfo").hidden = true;
   renderCompare();
   renderApiExample();
+  resetOpinion(res);
   const known = st.examples.find((e) => e.text === text);
   const msg = $("status");
   msg.replaceChildren();
@@ -195,7 +203,7 @@ function run() {
   $("fb").hidden = !(st.apiUp && constrained && !res.problems.length);
   $("fb-msg").textContent = ""; $("fb-msg").className = "";
   const via = $("via"), local = `Computed in this tab in ${res.ms.total.toFixed(0)} ms`;
-  if (!serverMode()) { via.textContent = local + "."; return; }
+  if (!serverMode() || typing) { via.textContent = local + "."; return; }
   // ask the API; its answer is the one of record, and the request lands in the live database
   const my = ++st.seq, t0 = performance.now();
   via.textContent = "Asking the API server…";
@@ -212,7 +220,7 @@ function run() {
 // ------------------------------------------------------------------ corrections: a confirmed or fixed record becomes labelled data
 function closeFix() { $("fixform").hidden = true; $("rec").hidden = false; }
 
-function sayFb(text, cls = "") { const m = $("fb-msg"); m.textContent = text; m.className = cls; }
+function sayFb(text, cls = "", link = null) { const m = $("fb-msg"); m.textContent = text; m.className = cls; if (link) { const a = el("a", "", link[0]); a.href = link[1]; m.append(" ", a); } }
 
 async function sendFeedback(record) {
   if (!st.last) return;
@@ -220,7 +228,7 @@ async function sendFeedback(record) {
   try {
     const r = await post("/feedback", { text: st.last.text, record, adapter: st.last.adapter });
     closeFix();
-    sayFb(`Saved as ${r.agrees ? "a confirmed label" : `a correction (${r.fields_changed.join(", ")})`}, row ${r.id} in the live ${r.stored_in === "postgresql" ? "PostgreSQL" : "SQLite"} database.`, "ok");
+    sayFb(`Saved as training example #${r.id}.`, "ok", ["See it in the live data", "#/data/live"]);
     $("fb").hidden = true;
     st.liveAt = 0;
   } catch (e) { sayFb(`Not saved: ${e.message}.`, "bad"); }
@@ -251,7 +259,7 @@ function openFix() {
     inputs.evt.value = allowed.includes(keep) ? keep : allowed[0];
   };
   inputs.sub.addEventListener("change", syncEvents); syncEvents();
-  form.append(el("p", "hint", "Values other than sub, sev and evt must appear in the input text exactly; leave a field empty if the input does not state it."));
+  form.append(el("p", "hint", "Copied values must appear in the text exactly. Leave a field empty if the text does not give it."));
   const acts = el("div", "go"), save = el("button", "btn sm", "Save correction"), cancel = el("button", "btn ghost sm", "Cancel");
   save.type = "submit"; cancel.type = "button"; cancel.addEventListener("click", () => { closeFix(); sayFb(""); });
   acts.append(save, cancel); form.append(acts);
@@ -267,6 +275,51 @@ function openFix() {
   inputs.sub.focus();
 }
 
+// ------------------------------------------------------------------ a second opinion from a hosted language model
+// Shown only when the API says it has one.  That model is a general one and was not part of the measured tests; its
+// answer comes back already checked against the form and the text, and anything that fails the check is marked here.
+const UNSURE = 0.8;      // the confidence under which the stored experiments hand a request over
+function resetOpinion(res) {
+  const btn = $("so-btn");
+  $("so").hidden = true;
+  btn.hidden = !st.llm;
+  btn.disabled = false;
+  btn.title = "Sends this text to a hosted language model";
+  btn.classList.toggle("nudge", !!res && res.conf < UNSURE);
+  btn.textContent = res && res.conf < UNSURE ? "Not sure. Ask a bigger model" : "Ask a bigger model";
+}
+
+async function secondOpinion() {
+  const L = st.last, box = $("so"), btn = $("so-btn");
+  if (!L || !st.llm) return;
+  box.hidden = false; btn.disabled = true;
+  box.replaceChildren(el("p", "note", "Asking the bigger model…"));
+  try {
+    const r = await post("/second-opinion", { text: L.text, adapter: L.adapter });
+    if (st.last !== L) return;
+    const mine = L.res.record, diff = KEYS.filter((k) => (mine[k] ?? null) !== (r.record[k] ?? null));
+    const head = el("div", "so-head"), title = el("span", "lbl", "The bigger model says");
+    title.dataset.info = "secondop";
+    head.append(title, el("small", "", `${r.model.split("/").pop()} · ${(r.latency_ms / 1000).toFixed(1)} s`));
+    box.replaceChildren(head);
+    for (const k of KEYS) {
+      if (!(k in r.record) && !(k in mine)) continue;
+      const row = el("div", "frow" + (diff.includes(k) ? "" : " same")), v = el("span", "v" + (r.invented.includes(k) ? " bad" : ""), r.record[k] ?? "(left out)");
+      row.append(el("span", "k", FIELD_NAMES[k]), v, diff.includes(k) ? el("span", "tag", "differs") : el("span"));
+      box.append(row);
+    }
+    const say = el("p", "so-say");
+    say.append(el("b", "", diff.length ? `Differs from Sluice in ${diff.length} field${diff.length === 1 ? "" : "s"}.` : "Same record as Sluice."));
+    if (r.invented.length) say.append(" The underlined value is not in the text.");
+    else if (r.problems.length) say.append(" Its record does not fit the form.");
+    box.append(say);
+    st.liveAt = 0;
+  } catch (e) {
+    box.replaceChildren(el("p", "note", e.status === 429 ? "The bigger model's free quota is used up for now. Try again in a minute." : "The bigger model did not answer. Try again."));
+  }
+  btn.disabled = false;
+}
+
 // ------------------------------------------------------------------ examples: one set for the start page and for Try it
 const HOME_LINE = "<3>[ 5739.303916] exynos-is: sensor imx766 i2c transfer failed on bus 2 rc=-110";
 // Errors from other parts of a phone, written by this project's generator.  Only the ones the relevance check sets aside are offered.
@@ -274,13 +327,21 @@ const UNRELATED = ["E/PowerHal( 4786): failed to set interactive hint: -71", "03
   "09-27 21:11:06.595 19017 21235 E installd: failed to dexopt package, status 1", "<3>[ 6891.107352] sdhci: timeout waiting for hardware interrupt"];
 const CAT_NAMES = { camera: "Camera", codec: "Video codec", display: "Display", audio: "Audio", unrelated: "Unrelated line" };
 
-function buildCats() {
-  const right = (e) => KEYS.every((k) => (e.label[k] ?? null) === (st.base.extract(e.text).record[k] ?? null));
-  const by = (sub) => st.examples.filter((e) => e.subsystem === sub).map((e) => ({ e, ok: sub === "audio" ? 1 : +right(e), fin: +(e.split === "test_final") }))
+// The examples the model gets right come first, so a demo opens on a clean one.  Finding that out means running the
+// model on each of them; the page is given a turn between runs, so that it never freezes while this happens.
+const breathe = () => new Promise((r) => setTimeout(r));
+async function buildCats() {
+  const ok = new Map(), thr = st.base.gate?.threshold ?? 0, unrelated = [];
+  for (const e of st.examples) {
+    if (e.subsystem === "audio") { ok.set(e, 1); continue; }
+    const rec = st.base.extract(e.text).record;
+    ok.set(e, +KEYS.every((k) => (e.label[k] ?? null) === (rec[k] ?? null)));
+    await breathe();
+  }
+  for (const t of UNRELATED) { const r = st.base.extract(t).relevance; if (r != null && r < thr) unrelated.push(t); await breathe(); }
+  const by = (sub) => st.examples.filter((e) => e.subsystem === sub).map((e) => ({ e, ok: ok.get(e), fin: +(e.split === "test_final") }))
     .sort((a, b) => b.ok - a.ok || b.fin - a.fin).map((x) => x.e.text);
-  const thr = st.base.gate?.threshold ?? 0;
-  st.cats = { camera: [HOME_LINE, ...by("camera")], codec: by("codec"), display: by("display"), audio: by("audio"),
-    unrelated: UNRELATED.filter((t) => { const r = st.base.extract(t).relevance; return r != null && r < thr; }) };
+  st.cats = { camera: [HOME_LINE, ...by("camera")], codec: by("codec"), display: by("display"), audio: by("audio"), unrelated };
   st.cat = "camera"; st.catAt = { camera: 0, codec: 0, display: 0, audio: 0, unrelated: 0 };
 }
 const isExampleText = (v) => !v.trim() || Object.values(st.cats || {}).some((l) => l.includes(v));
@@ -317,7 +378,9 @@ function setupBoard() {
   $("fb-ok").addEventListener("click", () => st.last && sendFeedback(st.last.res.record));
   $("fb-fix").addEventListener("click", openFix);
   $("log").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") run(); });
-  $("log").addEventListener("input", clearExample);
+  let typingT = 0;
+  $("log").addEventListener("input", () => { clearExample(); clearTimeout(typingT); typingT = setTimeout(() => run({ typing: true }), 280); });
+  $("so-btn").addEventListener("click", secondOpinion);
   $("copy").addEventListener("click", async () => {
     if (!st.last) return;
     try { await navigator.clipboard.writeText(JSON.stringify(st.last.res.record, null, 2)); $("copy").textContent = "Copied"; }
@@ -361,6 +424,7 @@ function setupHome() {
       if (INFO[k]) dt.dataset.info = k;
       dd.dataset.k = k;
       if (COPY.has(k)) { const m = el("mark", "", res.record[k]); m.dataset.f = k; m.tabIndex = 0; dd.append(m); } else dd.textContent = res.record[k];
+      dt.style.setProperty("--i", String(dl.children.length >> 1)); dd.style.setProperty("--i", String(dl.children.length >> 1));
       dl.append(dt, dd);
     }
     $("h-hint").textContent = aside ? "Most error lines in a real log are like this one." : "Amber values are copied straight from the log.";
@@ -392,7 +456,7 @@ function setMode(mode) {
 function privacyNote() {
   $("privacy").textContent = serverMode()
     ? "The text you extract is sent to the API. It logs scores and timing, never the text, unless you save a correction."
-    : "Nothing you paste leaves your browser.";
+    : "Nothing you paste leaves your browser" + (st.llm ? ", unless you ask the bigger model." : ".");
 }
 
 function setFile(name, text, truth = null) {
@@ -747,16 +811,27 @@ function indexSummary(S) {
   return m;
 }
 
+// ------------------------------------------------------------------ take a part out
+// Two models were trained, with and without the copy head, and each was scored with and without the schema constraint.
+// The switches show the stored result of whichever of the four is selected, on the final held-out set.
+const ABLATION = { "true,true": "base", "true,false": "base-unconstrained", "false,true": "nocopy", "false,false": "nocopy-unconstrained" };
+function setupAblate(M) {
+  if (!Object.values(ABLATION).every((r) => M[r]?.test_final)) return;
+  const copy = $("ab-copy"), rule = $("ab-rule"), dg = $("blockdiagram");
+  const draw = () => {
+    const m = M[ABLATION[`${copy.checked},${rule.checked}`]].test_final;
+    dg.classList.toggle("no-copy", !copy.checked); dg.classList.toggle("no-rule", !rule.checked);
+    hbars($("ab-bars"), [
+      { label: "Records fully right", sub: "on new wording", value: m.exact_match },
+      { label: "Records with a made-up value", value: m.hallucination_rate, color: "var(--s3)" },
+    ]);
+  };
+  copy.addEventListener("change", draw); rule.addEventListener("change", draw);
+  $("ablate").hidden = false;
+  draw();
+}
+
 // ------------------------------------------------------------------ static content
-// What it cannot do.  Every figure in these sentences is checked against the database by the tests.
-const LIMITS = (cfg) => [
-  ["It learned from generated logs, not real ones", "On a real phone log of over 1.5 million lines it kept about one unrelated error line in sixty as a false alarm. Real examples brought that to about one in a hundred. It found none of the six real failures it has a name for."],
-  ["New wording trips it up", "It has no general knowledge of language, so it misreads failures described in words it never saw. A much larger language model trained on the same examples is 20 to 43 points more accurate on the held-out sets."],
-  ["A valid record can still be wrong", "The rule checker guarantees the form, not the meaning: the wrong kind of failure is still a valid record. Copied values ignore spaces, so two neighbouring pieces can be glued together by mistake."],
-  ["Its filter for unrelated lines is a shortlist, not a verdict", "Even after seeing real lines it keeps about 3% of error lines from components it has no examples of, and it set aside every real failure it could have named."],
-  ["One short piece of text at a time", `It reads up to ${cfg.max_src} tokens and writes up to ${cfg.max_tgt - 1}. A failure whose clues are spread over several lines is read without its context.`],
-  ["Small tests, mostly run once", "The comparison with a language model is one small model on 300 incidents per test set. The labels for the real log are one AI-assisted reading, not an expert's. Most experiments were run once."],
-];
 const CODE = {
   REST: () => `# the API is one process: numpy + FastAPI, no PyTorch
 uvicorn sluice.api:app --port 7860
@@ -771,6 +846,8 @@ curl -s ${CFG.api ? API : "http://localhost:7860"}/extract -H 'content-type: app
 POST /extract/batch   up to 256 texts
 POST /mine            a whole log: every warning-or-worse line, with record, relevance and verdict
 POST /feedback        store a confirmed or corrected record as labelled data
+POST /second-opinion  a hosted language model's record for the same text (when the server has a key)
+POST /ask             a plain question about the test results, answered with one read-only query (same)
 GET  /live/stats      what the live database holds
 POST /sql             read-only SELECT over the evaluation database
 GET  /schema          fields and allowed values
@@ -806,7 +883,8 @@ agent.invoke({"messages": [("user", "Triage these three log excerpts: ...")]})`,
 };
 // The project's versions, newest first, in plain words.
 const HISTORY = [
-  ["G (this site)", "Much less text on every page. Three new things to try: a guessing game against the model, a step-by-step view of the model writing its answer, and a slider for sharing work with a bigger model. The model and its scores did not change."],
+  ["H (this site)", "A short intro. The record follows as you type. Switches that take a part out of the model. With a key on the server: a second opinion from a hosted language model, and questions about the data in plain words. The model and its scores did not change."],
+  ["G", "Much less text on every page. Three new things to try: a guessing game against the model, a step-by-step view of the model writing its answer, and a slider for sharing work with a bigger model. The model and its scores did not change."],
   ["F", "The site rebuilt for live demos: each result as a short story, a diagram you can click through, and examples that show where each value came from. Three loosely worded sentences about the model were corrected."],
   ["E", "Showed the filter real phone lines, which cut its false alarms. Checked the real log's own failures: it found none of the ones it knows. Trained the bigger model three more times to rule out luck."],
   ["D", "First test on a real phone's log, and first comparison with a pretrained language model."],
@@ -830,15 +908,8 @@ function renderStatic() {
   $("tabcode").textContent = CODE.REST();
   // header and footer links from config.js
   const link = (txt, href) => { const a = el("a", "", txt); a.href = href; a.rel = "noopener"; return a; };
-  if (CFG.repo) { const g = link("GitHub", CFG.repo); g.className = "src"; $("mast-links").append(g); $("foot-links").append(link("Source", CFG.repo), link("How it was built", CFG.repo.replace(/\/+$/, "") + "/blob/main/docs/DESIGN.md")); }
-  if (CFG.author) $("foot-by").textContent = `Sluice, designed and built by ${CFG.author}.`;
+  if (CFG.repo) { const g = link("GitHub", CFG.repo); g.className = "src"; $("mast-links").append(g); }
   renderDiagram({ names: Object.fromEntries(Object.entries(INFO).map(([k, v]) => [k, v[0]])) });
-}
-
-function renderLimits(cfg) {
-  const host = $("limlist");
-  host.replaceChildren();
-  for (const [title, detail] of LIMITS(cfg)) { const d = el("div", "limc"); d.append(el("b", "", title), el("p", "", detail)); host.append(d); }
 }
 
 // ------------------------------------------------------------------ evaluation database (sql.js)
@@ -916,7 +987,7 @@ async function runSql(sql, ask = null) {
     if (!columns || !values.length) { say("Query ran; it returned no rows."); return; }
     if (ask) {
       ans.hidden = false;
-      $("ans-say").textContent = ask.say(values, columns);
+      $("ans-say").className = "verdict keep"; $("ans-say").textContent = ask.say(values, columns);
       $("ans-chartbox").hidden = !ask.chart;
       if (ask.chart) hbars($("ans-chart"), ask.chart.rows(values));
       const tbox = $("ans-table");
@@ -937,6 +1008,37 @@ function rowsTable(columns, values, show = (v) => v) {
   for (const r of values) { const tr = tb.insertRow(); r.forEach((v, j) => { const td = tr.insertCell(); td.dataset.h = columns[j]; td.textContent = v === null ? "" : String(show(v, j)); }); }
   return t;
 }
+// A question in the visitor's own words: the API's language model writes one SELECT, the API runs it read-only, and the
+// rows come back with the SQL, which goes into the "View SQL" box so that the answer can be checked.
+async function askData(question) {
+  const say = (t) => ($("dbstatus").textContent = t), ans = $("answer"), go = $("ask-go");
+  $("queries").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", "false"));
+  st.ask = null; go.disabled = true;
+  ans.hidden = false; $("ans-chartbox").hidden = true; $("ans-table").hidden = true;
+  $("ans-say").className = "verdict keep q"; $("ans-say").textContent = "Writing a query…";
+  try {
+    const r = await post("/ask", { question });
+    $("sql").value = r.sql;
+    $("ans-say").textContent = `“${question}”`;
+    if (!r.rows.length) $("ans-say").textContent += " No rows came back.";
+    const numeric = r.columns.length === 2 && r.rows.length <= 12 && r.rows.every((x) => typeof x[1] === "number" && x[0] !== null);
+    $("ans-chartbox").hidden = !numeric;
+    if (numeric) { const top = Math.max(...r.rows.map((x) => x[1]), 0), rate = top <= 1; hbars($("ans-chart"), r.rows.map((x) => ({ label: String(x[0]), value: x[1], text: rate ? pct(x[1]) : String(x[1]) })), { max: rate ? 1 : top || 1 }); }
+    const tbox = $("ans-table");
+    tbox.hidden = numeric || !r.rows.length; tbox.replaceChildren();
+    if (!numeric && r.rows.length) tbox.append(rowsTable(r.columns, r.rows.slice(0, 20)));
+    $("dbout").replaceChildren(rowsTable(r.columns, r.rows));
+    say(`${r.rows.length} row${r.rows.length === 1 ? "" : "s"}. Query written by ${r.model.split("/").pop()} in ${(r.latency_ms / 1000).toFixed(1)} s.`);
+    st.liveAt = 0;
+  } catch (e) {
+    if (e.detail?.sql) $("sql").value = e.detail.sql;
+    $("ans-say").textContent = e.status === 429 ? "The language model's free quota is used up for now. Try again in a minute."
+      : e.status === 422 || /did not return/.test(e.message) ? "It could not turn that into a query that runs. Try asking another way." : "The language model did not answer. Try again.";
+    say("");
+  }
+  go.disabled = false;
+}
+
 // Run what is in the SQL box; it still counts as the prepared question if the visitor has not changed it.
 const runBox = () => { const sql = $("sql").value; return runSql(sql, st.ask && st.ask.sql.trim() === sql.trim() ? st.ask.ask : null); };
 
@@ -951,6 +1053,7 @@ function setupDb() {
   });
   $("sql").value = ASK[0].sql; st.ask = { sql: ASK[0].sql, ask: ASK[0] };
   $("runsql").addEventListener("click", runBox);
+  $("askbox").addEventListener("submit", (e) => { e.preventDefault(); const q = $("ask-q").value.trim(); if (q.length >= 3) askData(q); });
   $("sql").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") runBox(); });
 }
 // The first question is asked when the Data tab is first opened.
@@ -1017,6 +1120,10 @@ async function setupApi() {
     if (info?.status !== "ok") { apiState("down", "API not answering", "The model in this tab keeps working."); liveOff("The API did not answer, so the live database cannot be shown right now."); return; }
   }
   st.apiUp = true;
+  st.llm = info.llm?.enabled ? info.llm : null;
+  $("askbox").hidden = !st.llm;
+  resetOpinion(st.last?.res);
+  privacyNote();
   const ldb = info.live_database;
   apiState("up", "API online", `${API} · version ${info.version}` + (ldb ? ` · ${ldb.kind === "postgresql" ? "PostgreSQL" : "SQLite"} database` : ""));
   // Switch to the server only if the visitor has not typed text of their own while it was waking: nothing they
@@ -1075,12 +1182,12 @@ async function loadLive(force = false) {
 
 // ------------------------------------------------------------------ tabs and theme
 const FIELD_NAMES = { sub: "Subsystem", sev: "Severity", comp: "Component", evt: "Event", code: "Error code", dev: "Device", codec: "Codec", res: "Resolution", fps: "Frame rate", ms: "Duration, ms", n: "Count" };
-const VIEWS = { home: [], try: [], results: ["accuracy", "real", "llm", "size", "audio", "limits"], how: [], data: ["evaluation", "live"], api: [] };
+const VIEWS = { home: [], try: [], results: ["accuracy", "real", "llm", "size", "audio"], how: [], data: ["evaluation", "live"], api: [] };
 // Results opens on its cards; a sub-route there is one story.
 const OVERVIEW = new Set(["results"]);
-const STORY_NAMES = { accuracy: "Accuracy", real: "Real phone logs", llm: "Against an LLM", size: "Size and speed", audio: "Adding audio", limits: "Limits" };
-const LEGACY = { board: "try", features: "home", fields: "how", specs: "results/size", figures: "results", detail: "how", database: "data", integration: "api", prior: "how", limits: "results/limits",
-  about: "how", "about/overview": "home", "about/prior": "how", "about/limits": "results/limits", "about/glossary": "how", "how/architecture": "how", "how/fields": "how",
+const STORY_NAMES = { accuracy: "Accuracy", real: "Real phone logs", llm: "Against an LLM", size: "Size and speed", audio: "Adding audio" };
+const LEGACY = { board: "try", features: "home", fields: "how", specs: "results/size", figures: "results", detail: "how", database: "data", integration: "api", prior: "how", limits: "results", "results/limits": "results",
+  about: "how", "about/overview": "home", "about/prior": "how", "about/limits": "results", "about/glossary": "how", "how/architecture": "how", "how/fields": "how",
   "how/glossary": "how", "how/references": "how", "how/stack": "how", "how/history": "how",
   "results/training": "results/accuracy", "results/finetune": "results/audio", "results/confidence": "results/real", "results/cascade": "results/llm" };
 
@@ -1131,6 +1238,8 @@ function setupShell() {
 
 // ------------------------------------------------------------------ boot
 async function boot() {
+  playIntro({ by: CFG.author });
+  document.querySelector(".brand").addEventListener("click", (e) => { if (st.route?.view === "home") { e.preventDefault(); playIntro({ by: CFG.author, force: true }); } });
   renderStatic();
   setupDb();
   setupFileMode();
@@ -1146,11 +1255,10 @@ async function boot() {
     st.examples = examples;
     try { st.audio = st.base.withAdapter(await J("adapter-audio.json")); }
     catch { $("sw-adapter").disabled = true; }
-    buildCats();
+    await buildCats();
     setupBoard();
     setupHome();
     setupGame({ host: $("game"), engine: () => st.base, samples: samplesP, events: model.schema.events });
-    renderLimits(model.config);
     // the diagram's "In this example" lines are what the model in this tab does with the start page's line
     renderDiagram({ example: { text: HOME_LINE, res: st.base.extract(HOME_LINE), thr: st.base.gate?.threshold ?? 0, vocab: model.config.vocab, events: model.schema.enums.evt.length } });
     renderFields(model, FIELD_NAMES, KEYS);
@@ -1158,8 +1266,12 @@ async function boot() {
     const llm = await J("data/llm_comparison.json").catch(() => null);
     const runs = Object.fromEntries(runList.map((r) => [r.run_id, { ...r, config: JSON.parse(r.config), metrics: JSON.parse(r.metrics) }]));
     // a finding that has not been measured for this copy of the site says so on its own page
-    renderStories({ S, M: indexSummary(S), runs, model, llm: llm?.status === "ok" ? llm : null, limits: LIMITS(model.config).length });
-    setTimeout(measureLatency, 300);
+    const M = indexSummary(S);
+    renderStories({ S, M, runs, model, llm: llm?.status === "ok" ? llm : null });
+    setupAblate(M);
+    // measured once the intro is out of the way, so that its animation is not timed along with the model
+    const whenQuiet = () => ($("intro").hidden ? measureLatency() : setTimeout(whenQuiet, 400));
+    setTimeout(whenQuiet, 300);
   } catch (e) {
     led("bad", "Error");
     $("meter").textContent = `Could not load the model: ${e.message}`;

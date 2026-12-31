@@ -274,6 +274,14 @@ tokenizer, the schema and the gate), is read by two runtimes besides PyTorch:
   takes over completely while the API is asleep or absent. The site
   is static files on GitHub Pages, so it loads at once and never sleeps; the
   API is a free Render web service that does (`docs/DEPLOY.md`).
+* **A hosted language model, optional and never trusted.** With `LLM_API_KEY`
+  set, `POST /second-opinion` asks a general hosted model for its record of
+  the same text, and `POST /ask` has it write one SELECT for a plain question
+  (`sluice/assist.py`, standard library only). A record comes back checked
+  against the schema and the text; a query runs only through the read-only
+  guard of `POST /sql`. The API keeps its own rate limits because the key's
+  free quota is small. This model is not the fine-tuned one of the measured
+  comparison and adds no number to the results.
 * **Two databases.** The evaluation database (SQLite, in the repository) is
   read-only at run time and served through `POST /sql` with a time limit. The
   live database (`live.py`) is written by the API: a `requests` table with one

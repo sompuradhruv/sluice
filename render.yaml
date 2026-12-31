@@ -16,3 +16,7 @@ services:
       # this repository.  Without it the API still runs and keeps the live tables in a file that is lost on restart.
       - key: DATABASE_URL
         sync: false
+      # Optional: a key for a hosted language model (docs/DEPLOY.md, "a live language model").  Without it the two
+      # features that use one stay hidden.  Set it in the dashboard; it is never stored in this repository.
+      - key: LLM_API_KEY
+        sync: false

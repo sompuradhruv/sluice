@@ -198,25 +198,21 @@ def test_the_real_log_itself_is_not_in_the_repository():
 
 # ---- the site's fixed sentences agree with the measurements ----------------------------------------------------------
 def test_sentences_on_the_site_match_the_numbers():
-    app, guide = (ROOT / "web" / "app.js").read_text(), (ROOT / "web" / "guide.js").read_text()
+    guide = (ROOT / "web" / "guide.js").read_text()
     gate, media, casc = metrics("gate"), metrics("real-media"), metrics("cascade")
     if not (gate and gate["base"].get("real") and media and casc):
         pytest.skip("the follow-up runs are not all in this copy")
     r = gate["base"]["real"]
     a, b = r["generated_only"], r["with_real_lines"]
-    assert r["log_lines"] > 1.5e6 and "over 1.5 million lines" in app
-    assert "about one unrelated error line in sixty" in app and 55 <= 1 / a["false_alarm_rate"] <= 70
-    assert "about one in a hundred" in app and 90 <= 1 / b["false_alarm_rate"] <= 115
-    assert "about 3% of error lines from components it has no examples of" in app and 0.025 <= b["false_alarm_rate_unseen_components"] < 0.035
+    assert r["log_lines"] > 1.5e6 and "over 1.5 million lines" in guide
     k = media["known_kind_summary"]
-    assert "It found none of the six real failures it has a name for." in app and "it set aside every real failure it could have named" in app and (k["messages"], k["kept"]) == (6, 0)
+    assert "It raised false alarms, and real examples fixed part of that." in guide and 0 < b["false_alarm_rate"] < a["false_alarm_rate"]
+    assert "It found none of the real failures it knows by name" in guide and (k["messages"], k["kept"]) == (6, 0)
     noisy = next(x for x in casc["splits"]["test_noisy"]["table"] if x["threshold"] == 0.8)
     assert "one request in ten" in guide and 0.08 <= noisy["sent"] <= 0.12 and noisy["exact"] >= casc["splits"]["test_noisy"]["llm_mean"] - 0.005
     # the slider on the LLM page reads this curve: one accuracy for each share of requests handed over, none to all
     for split in casc["splits"].values():
         assert len(split["curve"]) == len(casc["shares"]) and split["curve"][0] == split["sluice"] and abs(split["curve"][-1] - split["llm_mean"]) < 1e-9
     assert "every time I trained it" in guide and all(v > casc["splits"]["test_final"]["sluice"] + 0.1 for v in casc["llm_seeds"]["test_final"]["exact"])
-    held = casc["splits"]
     first = json.loads((ROOT / "web" / "data" / "llm_comparison.json").read_text())["splits"]
-    gains = [first[s]["llm_finetuned"]["exact"] - first[s]["sluice"]["exact"][0] for s in ("test_final", "test_fresh", "test_ood")]
-    assert "20 to 43 points more accurate on the held-out sets" in app and (round(100 * min(gains)), round(100 * max(gains))) == (20, 43) and held
+    assert "It is more accurate on new wording" in guide and first["test_final"]["llm_finetuned"]["exact"] > first["test_final"]["sluice"]["exact"][0]

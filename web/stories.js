@@ -179,7 +179,6 @@ function cards(ctx, got) {
   list.push({ id: "size", q: "How small and fast is it?", big: q.bytes_int8 ? (q.bytes_int8 / 1e6).toFixed(2) + " MB" : "1.3 M", bigt: np ? `${np.p50} ms per incident, no GPU` : "no GPU", mini: [] });
   if (got.audio) list.push({ id: "audio", q: "Can it learn a new area cheaply?", big: `${pct(got.audio.r16.audio.mean)} vs ${pct(got.audio.full.audio.mean)}`, bigt: "small add-on against full retraining",
     mini: [["add-on: parameters trained", got.audio.share / 100, `${got.audio.share}%`], ["full retraining", 1, "100%", S2]] });
-  list.push({ id: "limits", q: "What can it not do?", big: String(ctx.limits), bigt: "limits, written down", quiet: true, mini: [] });
   host.replaceChildren();
   for (const c of list) {
     const a = el("a", "story" + (c.warn ? " warn" : "") + (c.quiet ? " quiet" : ""));
@@ -194,7 +193,7 @@ function cards(ctx, got) {
   }
 }
 
-// ctx: { S, M, runs, llm, limits }
+// ctx: { S, M, runs, llm }
 export function renderStories(ctx) {
   accuracy(ctx);
   const got = { real: real(ctx), llm: llmStory(ctx), audio: audio(ctx) };

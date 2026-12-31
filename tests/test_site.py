@@ -95,7 +95,7 @@ def test_navigation_and_old_links():
     assert {view for view, _ in nav} == set(js_object(APP, "VIEWS"))
     old = js_object(APP, "LEGACY")
     assert set(old.values()) <= routes(), set(old.values()) - routes()
-    for gone in ("about/limits", "about/glossary", "how/glossary", "how/references", "how/history", "results/cascade", "results/finetune", "results/confidence", "results/training"):
+    for gone in ("about/limits", "results/limits", "limits", "about/glossary", "how/glossary", "how/references", "how/history", "results/cascade", "results/finetune", "results/confidence", "results/training"):
         assert gone in old, f"a link to #/{gone} from an earlier version still lands somewhere"
     links = set(re.findall(r'href="#/([\w/]+)"', PAGE)) | {m for name in SCRIPTS for m in re.findall(r'"#/([\w/]+)"', SCRIPTS[name])}
     assert links <= routes(), links - routes()
@@ -116,10 +116,11 @@ def test_every_element_the_scripts_ask_for_is_on_the_page():
 
 def test_the_page_stays_short():
     """The site was cut back on purpose: no pager, no glossary page, no second tour button, no tables of figures."""
-    for gone in ('id="pager"', 'id="glossary"', 'id="reftbl"', 'id="perftbl"', "Typefaces", "Explain this page", "How was this calculated", "The short version", "Where to look"):
+    for gone in ('id="pager"', 'id="glossary"', 'id="reftbl"', 'id="perftbl"', "Typefaces", "Explain this page", "How was this calculated", "The short version", "Where to look",
+                 "<footer", 'class="ways"', 'data-pane="limits"', "What it cannot do"):
         assert gone not in PAGE and gone not in GUIDE, gone
     assert PAGE.count('id="tour-start"') == 1 and "Try it yourself" not in PAGE
-    assert PAGE.count("<table") <= 4, "one table each for REST routes, revision history and latest requests"
+    assert PAGE.count("<table") <= 2, "one table each for the revision history and the latest requests"
     words = len(re.sub(r"<[^>]+>", " ", PAGE[PAGE.index("<main"):PAGE.index("</main>")]).split())
     assert words < 900, words
 
@@ -146,14 +147,6 @@ def test_the_game_draws_held_out_test_lines_and_can_offer_four_choices():
         assert json.loads(r[col["label"]])["evt"] in events and len(events) >= 4, "the right answer and three others from the same part of the device"
 
 
-def test_hard_limits_on_the_page_are_the_models():
-    """The limits card takes the input and output lengths from the model's own configuration, not from a typed number."""
-    limits = APP[APP.index("const LIMITS = (cfg) => ["):APP.index("const CODE = {")]
-    assert "${cfg.max_src}" in limits and "${cfg.max_tgt - 1}" in limits
-    cfg = json.loads((WEB / "model.json").read_text())["config"]
-    assert f'{cfg["max_src"]} tokens' not in limits
-
-
 def test_what_is_said_about_values_joined_across_a_space_matches_the_database():
     db = ROOT / "artifacts" / "sluice.db"
     if not db.exists():
@@ -168,7 +161,7 @@ def test_what_is_said_about_values_joined_across_a_space_matches_the_database():
                 assert "".join(value.split()) in "".join(text.split()), "a copied value is a run of the input, spaces aside"
                 right += label.get(field) == value
                 wrong += label.get(field) != value
-    assert right > 0 and "two neighbouring pieces can be glued together by mistake" in APP
+    assert right > 0
     for doc in (ROOT / "docs" / "templates" / "README.md", ROOT / "README.md"):
         assert f"which it does in {wrong} values of the {len(rows)} final-set answers" in doc.read_text(), doc
 
@@ -200,4 +193,34 @@ def test_the_note_about_the_rule_program_naming_failures_matches_the_database():
     guide = (ROOT / "docs" / "INTERVIEW_GUIDE.md").read_text()
     assert named["baseline"] > named["base"] and f"({100 * named['baseline']:.1f}% against {100 * named['base']:.1f}%)" in guide
     assert "Rule program" not in SCRIPTS["game.js"] and "baseline" not in SCRIPTS["game.js"]
+
+
+def test_the_intro_shows_the_start_pages_own_example():
+    """The intro's highlighted line is the start page's line, its record is copied from the page, and it is skipped off the start page."""
+    line = re.search(r'id="intro-line">(.*?)</span>', PAGE).group(1)
+    plain = re.sub(r"<[^>]+>", "", line).replace("&lt;", "<").replace("&gt;", ">")
+    assert plain == re.search(r'const HOME_LINE = "(.*?)";', APP).group(1)
+    assert set(re.findall(r"<mark>(.*?)</mark>", line)) == set(re.findall(r"<mark>(.*?)</mark>", PAGE[PAGE.index('id="h-rec"'):PAGE.index("</dl>", PAGE.index('id="h-rec"'))]))
+    intro = (WEB / "intro.js").read_text()
+    assert 'getElementById("h-rec")' in intro and len(re.findall(r'^  \[\d+, "s\d", "', intro, re.M)) == 3
+    assert 'id="intro" role="dialog" aria-label="Introduction" hidden' in PAGE and "prefers-reduced-motion: reduce" in PAGE[PAGE.index('id="intro"'):PAGE.index("<header")]
+
+
+def test_the_part_switches_read_four_measured_versions():
+    summary = json.loads((WEB / "data" / "summary.json").read_text())
+    final = {r["run_id"]: r for r in summary["split_metrics"] if r["split"] == "test_final"}
+    runs = js_object(APP, "ABLATION")
+    assert set(runs) == {"true,true", "true,false", "false,true", "false,false"} and set(runs.values()) <= set(final)
+    full, no_rule, no_copy, neither = (final[runs[k]] for k in ("true,true", "true,false", "false,true", "false,false"))
+    assert full["exact_match"] > no_rule["exact_match"] > no_copy["exact_match"] > neither["exact_match"]
+    assert full["hallucination_rate"] == 0 and no_rule["hallucination_rate"] > 0 and neither["hallucination_rate"] > no_rule["hallucination_rate"]
+
+
+def test_language_model_features_stay_hidden_until_the_api_offers_one():
+    assert re.search(r'id="so-btn" type="button" hidden', PAGE) and re.search(r'id="askbox" hidden', PAGE) and re.search(r'id="so" class="well so" hidden', PAGE)
+    assert "st.llm = info.llm?.enabled ? info.llm : null" in APP and '$("askbox").hidden = !st.llm' in APP and "btn.hidden = !st.llm" in APP
+    for key in ("secondop", "askdata"):       # both say the model is hosted elsewhere and that the text is sent to it
+        text = re.search(rf'^  {key}: \["[^"]+", "([^"]+)"\]', GUIDE, re.M).group(1)
+        assert "sent to that service" in text and "hosted" in text
+    assert "not part of the measured tests" in GUIDE
 
